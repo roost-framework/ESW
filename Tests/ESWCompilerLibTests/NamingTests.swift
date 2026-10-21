@@ -1,5 +1,12 @@
 import Testing
+import ESWNaming
 @testable import ESWCompilerLib
+
+@Test func pageNames() {
+    #expect(ESWNaming.Naming.functionName(from: "workshop-form.esw") == "renderWorkshopForm")
+    #expect(ESWNaming.Naming.functionName(from: "studio.esw") == "renderStudio")
+    #expect(ESWNaming.TemplateSyntax.isLive(path: "c.live.hesw"))
+}
 
 @Suite("Naming")
 struct NamingTests {

@@ -18,6 +18,8 @@ let package = Package(
             name: "ESWCompilerLib",
             targets: ["ESWCompilerLib"]
         ),
+        // Renderer naming rule (`studio.esw` -> `renderStudio`); no dependencies, so tools can use it without swift-syntax.
+        .library(name: "ESWNaming", targets: ["ESWNaming"]),
         .plugin(
             name: "ESWBuildPlugin",
             targets: ["ESWBuildPlugin"]
@@ -47,9 +49,11 @@ let package = Package(
         ),
 
         // Tokenizer + code generator, testable library.
+        .target(name: "ESWNaming"),
         .target(
             name: "ESWCompilerLib",
             dependencies: [
+                "ESWNaming",
                 .product(name: "SwiftParser", package: "swift-syntax"),
                 .product(name: "SwiftSyntax", package: "swift-syntax"),
             ]
