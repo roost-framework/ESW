@@ -707,6 +707,15 @@ conn.html(page)
 - `<%= %>` — HTML-escapes output (default)
 - `<%== %>` — Raw output, no escaping
 
+Output must conform to `ESWRenderable`, so `{user}` instead of `{user.name}` is caught at compile time instead of printing the whole struct. Strings, `Substring`, `Character`, the standard integer and floating-point types, `Bool`, `UUID`, `ESWValue` (from `render(...)` and `renderSlot(...)`), and optionals of these conform; `nil` renders nothing. Collections do not: loop with `:for`. Other types currently compile with a deprecation warning on the template line (an error in 2.0); values typed `Any` take that path too. Opt a type in with one line:
+
+```swift
+extension Money: ESWRenderable {}                               // CustomStringConvertible: escaped description
+extension User: ESWRenderable { var eswValue: ESWValue { .unsafe(name) } }  // anything else: pick the text
+```
+
+Attribute values (`title={x}`, class lists, attribute maps) are not checked yet.
+
 Escaping processes Unicode scalars, including quotes with combining marks. Trusted body HTML is still escaped in attribute values. HTML escaping does not serialize JavaScript/CSS data or validate URL schemes; prepare values for those contexts explicitly.
 
 To embed pre-rendered HTML without double-escaping:

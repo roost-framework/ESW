@@ -71,6 +71,19 @@ struct ProbeTable: ESWComponent {
             assert expected in diagnostic, diagnostic
         print("Swift rejects wrong slot attributes, wrong row members, escaped binding scopes, and missing required slots.", flush=True)
 
+        leak_template = probe / "leak.hesw"
+        leak_view = probe / "LeakView.swift"
+        leak_output = probe / "leak-generated.swift"
+        leak_view.write_text('import ESW\nstruct Secret { let hash: String }\n@ESWTemplate("leak.hesw")\n'
+                             'struct LeakView { let user: Secret; let items: [String]; let name: String? }\n')
+        leak_template.write_text("<p>{name}</p>\n<p>{user}</p>\n<p><%= items %></p>\n")
+        run([compiler, leak_template, "--view-source", leak_view, "--source-location", "--output", leak_output])
+        diagnostic = run(["swiftc", "-typecheck", *includes, *plugin, leak_view, leak_output])
+        warnings = [line.split(": warning:")[0] for line in diagnostic.splitlines()
+                    if line.startswith(str(leak_template)) and "must conform to ESWRenderable" in line]
+        assert warnings == [f"{leak_template}:2:14", f"{leak_template}:3:14"], diagnostic
+        print("Unrenderable template output warns on its template line.", flush=True)
+
         typed_template = probe / "typed.esw"
         companion = probe / "TypedView.swift"
         typed_output = probe / "typed-generated.swift"

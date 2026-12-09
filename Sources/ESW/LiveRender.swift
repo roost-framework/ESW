@@ -192,7 +192,15 @@ public struct ESWLiveBuffer: Sendable {
     public init() {}
     /// Extends the current literal span without introducing a dynamic slot.
     public mutating func append(_ text: String) { statics[statics.count - 1] += text }
-    /// Escapes a value for HTML body output and appends it as a dynamic slot.
+    /// Escapes a value that has opted in to body output and appends it as a dynamic slot.
+    public mutating func appendEscaped<T: ESWRenderable>(_ value: T) {
+        switch value.eswValue {
+        case .safe(let html): appendUnsafe(html)
+        case .unsafe(let text): appendUnsafe(ESW.escaped(text))
+        }
+    }
+    /// Appends any value through ``ESW/escape(_:)``, printing unsupported types with `String(describing:)`.
+    @available(*, deprecated, message: "Template output must conform to ESWRenderable: render a property such as {user.name}, or add `extension YourType: ESWRenderable {}`. This becomes an error in ESW 2.0.")
     public mutating func appendEscaped<T>(_ value: T) { appendUnsafe(ESW.escape(value)) }
     /// Escapes text without boxing it. Same output as the generic overload.
     public mutating func appendEscaped(_ value: String) { appendUnsafe(ESW.escaped(value)) }

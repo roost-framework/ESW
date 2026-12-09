@@ -45,6 +45,7 @@ to a server adapter such as the Roost playground.
 
 - ``ESW/ESW``
 - ``ESWValue``
+- ``ESWRenderable``
 - ``render(_:)-func``
 - ``ESWComponent``
 - ``ESWSlot``

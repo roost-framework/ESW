@@ -13,7 +13,16 @@ public struct ESWBuffer: Sendable {
         content += string
     }
 
-    /// Appends a value using the HTML-body rules of ``ESW/escape(_:)``.
+    /// Appends a value that has opted in to body output, escaping its ``ESWRenderable/eswValue``.
+    public mutating func appendEscaped<T: ESWRenderable>(_ value: T) {
+        switch value.eswValue {
+        case .safe(let html): content += html
+        case .unsafe(let text): ESW.appendEscaped(text, to: &content)
+        }
+    }
+
+    /// Appends any value through ``ESW/escape(_:)``, printing unsupported types with `String(describing:)`.
+    @available(*, deprecated, message: "Template output must conform to ESWRenderable: render a property such as {user.name}, or add `extension YourType: ESWRenderable {}`. This becomes an error in ESW 2.0.")
     public mutating func appendEscaped<T>(_ value: T) {
         content += ESW.escape(value)
     }

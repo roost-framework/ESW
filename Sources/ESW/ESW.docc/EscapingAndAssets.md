@@ -6,9 +6,29 @@ Keep HTML text, trusted markup, attributes, and asset paths explicit.
 
 ### Escaped body output
 
-`<%= value %>` and `{value}` call ``ESW/escape(_:)``. The characters `&`, `<`, `>`,
-`"`, and `'` become HTML entities. Nested optionals are unwrapped; a missing value
-renders as an empty string. Booleans render as `true` or `false`.
+`<%= value %>` and `{value}` escape the value with the rules of ``ESW/escape(_:)``.
+The characters `&`, `<`, `>`, `"`, and `'` become HTML entities. Nested optionals
+are unwrapped; a missing value renders as an empty string. Booleans render as
+`true` or `false`.
+
+The value must conform to ``ESWRenderable``, so writing `{user}` instead of
+`{user.name}` cannot print a whole struct, password hash included, into the page.
+Strings, `Substring`, `Character`, the standard integer and floating-point types,
+`Bool`, `UUID`, ``ESWValue``, and optionals of these conform. Collections do not;
+render their elements with `:for`. In ESW 1.x other types, including values typed
+`Any`, still compile through the old `String(describing:)` path with a deprecation
+warning on the template line. ESW 2.0 makes this an error.
+
+Opt an application type in with one line. A `CustomStringConvertible` type renders
+its escaped `description`; any other type chooses its text:
+
+```swift
+extension Money: ESWRenderable {}
+extension User: ESWRenderable { var eswValue: ESWValue { .unsafe(name) } }
+```
+
+Hand-written components that call ``ESW/escape(_:)`` directly are not checked, and
+a custom `eswValue` does not change what ``ESW/escape(_:)`` returns.
 
 ```swift
 import ESW
@@ -37,6 +57,7 @@ not necessary for ordinary strings, which already receive default escaping.
 ### Attribute boundaries
 
 ``ESW/attribute(_:_:)-(String,Any?)`` escapes both safe and unsafe strings for a quoted attribute.
+Attribute values are not yet checked against ``ESWRenderable``.
 Trust for an HTML body never bypasses attribute escaping. Dynamic HESW (HTML-aware ESW) attributes
 and spreads use these helpers automatically.
 
