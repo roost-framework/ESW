@@ -44,12 +44,14 @@
 /// inline `#esw`, `#hesw` and `#live` macros, components from another module, and
 /// overloaded `render` functions. Declare attributes in template order, then named
 /// slots alphabetically, then `content` last.
-/// Marker protocol: Swift checks the concrete `static render(...) -> String`
-/// call, including required attributes, argument types, and slot parameters.
+/// Marker protocol: Swift checks the concrete `static render(...)` call, including
+/// required attributes, argument types, and slot parameters. It returns `String`, or
+/// ``ESWLiveRender`` for a component whose values are diffed in live templates.
 ///
 /// In HTML mode, `:let={value}` supplies default content as a closure. Named
 /// slots with attributes, directives, bindings, or repeated entries become
-/// arrays of ``ESWSlot``. A simple, single named slot remains a String.
+/// arrays of ``ESWSlot``. A simple, single named slot remains a String, or is an
+/// ``ESWLiveRender`` when the parameter has that type.
 /// Qualified tags such as `<UI.card>` call `UI.card(...)` directly and do not
 /// require a marker conformance.
 public protocol ESWComponent {}

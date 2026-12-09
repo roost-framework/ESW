@@ -51,7 +51,8 @@ and string slots run in declaration order, not template order.
 ### String content and named slots
 
 Content outside a named slot becomes `content:`. A single named slot with no
-attributes, directives, or binding becomes a `String` argument:
+attributes, directives, or binding becomes a `String` argument, or an
+``ESWLiveRender`` when the parameter has that type (see Live components below):
 
 ```swift
 struct Card: ESWComponent {
@@ -184,11 +185,17 @@ func page(title: String, note: String, showNote: Bool) -> ESWLiveRender {
 
 Changing `title` sends that one value. A slot parameter of type ``ESWLiveRender``
 receives its content as a structured render too, so changing `note` or toggling the
-`:if` patches only that part. Use ``ESWLiveRender/empty`` as the default of an optional
-slot, and embed a render with `{content}`: it is not escaped a second time.
+`:if` patches only that part. Give an optional slot the default ``ESWLiveRender/empty``,
+or declare it `ESWLiveRender?`, where `nil` renders nothing. Embed a render with
+`{content}`: it is not escaped a second time. This trusts the render's HTML, as
+`render(...)` does: embed renders your templates produced, never one decoded from
+outside data.
 
 The parameter and return types decide for each component. Components that take and
-return `String` keep working unchanged, and the two kinds can be mixed and nested. A
+return `String` keep working unchanged, and the two kinds can be mixed and nested.
+Give a component one `render`: when overloads differ only in `String` versus
+``ESWLiveRender``, the `String` one is used. A slot parameter of type `String` stays
+one value, on a live component too. A
 live component also works in `#hesw` and `.hesw` templates, where it produces the same
 HTML after building the structured render first. Deferred slots, meaning `:let`
 content and ``ESWSlot`` entries, still render to `String`.

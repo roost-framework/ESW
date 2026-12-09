@@ -599,9 +599,9 @@ struct Card: ESWComponent {
 </.card>
 ```
 
-Changing `title` sends that one value. A slot parameter typed `ESWLiveRender` receives its content as a structured render as well, so changing `note` or toggling the `:if` patches only that part. `ESWLiveRender.empty` is the default for an optional slot. Embed a render with `{content}`; it is not escaped a second time.
+Changing `title` sends that one value. A slot parameter typed `ESWLiveRender` receives its content as a structured render as well, so changing `note` or toggling the `:if` patches only that part. An optional slot defaults to `ESWLiveRender.empty`, or is declared `ESWLiveRender?`, where `nil` renders nothing. Embed a render with `{content}`; it is not escaped a second time. This trusts the render's HTML, as `render(...)` does: embed renders your templates produced, never one decoded from outside data.
 
-The parameter and return types decide, component by component. Existing `String` components keep working unchanged, and the two kinds can be mixed and nested. A live component also works in a string template, where it produces the same HTML after building the structured render first. Deferred slots (`:let` content and typed `ESWSlot` entries) still render to `String`.
+The parameter and return types decide, component by component. Existing `String` components keep working unchanged, and the two kinds can be mixed and nested. Give a component one `render`: when overloads differ only in `String` versus `ESWLiveRender`, the `String` one is used. A slot parameter typed `String` stays one value, on a live component too. A live component also works in a string template, where it produces the same HTML after building the structured render first. Deferred slots (`:let` content and typed `ESWSlot` entries) still render to `String`.
 
 ---
 

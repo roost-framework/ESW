@@ -64,15 +64,17 @@ toggling a branch or changing a list length patches only that slot, and a branch
 that stays rendered sends only its changed values. Removing a row from the middle
 of an unkeyed list shifts the later rows, which then resend their changed values;
 use `:key` when rows move. Inside these elements, `<% %>` code runs in a closure:
-`break`, `continue` and `return` cannot target code outside the element.
+`break`, `continue` and `return` cannot target code outside the element. This
+includes such elements inside a component's slot content.
 
 Free-form `<% if ... { %>` and `<% for ... { %>` blocks are arbitrary Swift and stay
 flat, so a different branch or loop count changes the static shape and sends a full
 snapshot. Use `:if` and `:for` for stable shapes.
 
 A component that returns `String` is one opaque dynamic fragment. A component that
-returns ``ESWLiveRender`` occupies one nested slot, so its own values and its immediate
-slot content are diffed individually; see <doc:ComponentsAndSlots>.
+returns ``ESWLiveRender`` occupies one nested slot, so its own values, and the content
+of its slot parameters of type ``ESWLiveRender``, are diffed individually; see
+<doc:ComponentsAndSlots>.
 
 Stable HTML `id` attributes help the browser preserve elements during DOM
 reconciliation. `:key` controls wire diffing separately and does not emit an HTML
