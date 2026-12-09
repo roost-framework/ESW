@@ -210,6 +210,7 @@ public struct ESWLiveBuffer: Sendable {
     }
     /// Appends any value through ``ESW/escape(_:)``, printing unsupported types with `String(describing:)`.
     @available(*, deprecated, message: "Template output must conform to ESWRenderable: render a property such as {user.name}, or add `extension YourType: ESWRenderable {}`. This becomes an error in ESW 2.0.")
+    @_disfavoredOverload
     public mutating func appendEscaped<T>(_ value: T) { appendUnsafe(ESW.escape(value)) }
     /// Escapes text without boxing it. Same output as the generic overload.
     public mutating func appendEscaped(_ value: String) { appendUnsafe(ESW.escaped(value)) }
@@ -224,12 +225,18 @@ public struct ESWLiveBuffer: Sendable {
     }
     /// Nests a structured render, such as a live component's result or its slot content, in one
     /// dynamic slot, so its own values are diffed individually. The slot is a comprehension of one row.
+    /// Disfavoured, so a call overloaded to return `String` or a render keeps using its `String` version.
+    @_disfavoredOverload
     public mutating func appendUnsafe(_ render: ESWLiveRender) {
         keyed[String(dynamics.count)] = ESWKeyedRender(order: ["0"], entries: ["0": render])
         appendUnsafe("")
     }
     /// Nests a structured render written as `{render}`; its values are already escaped.
     public mutating func appendEscaped(_ render: ESWLiveRender) { appendUnsafe(render) }
+    /// Nests an optional render; `nil` nests an empty one, so the slot keeps its shape.
+    /// Disfavoured, like the deprecated fallback above, so a bare `nil` still means "no text".
+    @_disfavoredOverload
+    public mutating func appendEscaped(_ render: ESWLiveRender?) { appendUnsafe(render ?? .empty) }
     /// Returns a snapshot without clearing the buffer.
     public func finalize() -> ESWLiveRender { ESWLiveRender(statics: statics, dynamics: dynamics, keyed: keyed) }
 

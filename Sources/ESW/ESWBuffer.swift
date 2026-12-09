@@ -23,6 +23,7 @@ public struct ESWBuffer: Sendable {
 
     /// Appends any value through ``ESW/escape(_:)``, printing unsupported types with `String(describing:)`.
     @available(*, deprecated, message: "Template output must conform to ESWRenderable: render a property such as {user.name}, or add `extension YourType: ESWRenderable {}`. This becomes an error in ESW 2.0.")
+    @_disfavoredOverload
     public mutating func appendEscaped<T>(_ value: T) {
         content += ESW.escape(value)
     }
@@ -48,6 +49,8 @@ public struct ESWBuffer: Sendable {
     }
 
     /// Appends the HTML of a structured render, such as a live component's result.
+    /// Disfavoured, so a call overloaded to return `String` or a render keeps using its `String` version.
+    @_disfavoredOverload
     public mutating func appendUnsafe(_ render: ESWLiveRender) {
         content += render.html
     }
@@ -55,6 +58,13 @@ public struct ESWBuffer: Sendable {
     /// Appends the HTML of a structured render written as `{render}`; its values are already escaped.
     public mutating func appendEscaped(_ render: ESWLiveRender) {
         content += render.html
+    }
+
+    /// Appends the HTML of an optional structured render; `nil` appends nothing.
+    /// Disfavoured, like the deprecated fallback above, so a bare `nil` still means "no text".
+    @_disfavoredOverload
+    public mutating func appendEscaped(_ render: ESWLiveRender?) {
+        if let render { content += render.html }
     }
 
     /// Renders a positional row of an unkeyed `:for` or an `:if` as ordinary HTML.

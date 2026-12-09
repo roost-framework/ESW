@@ -35,6 +35,19 @@ private struct Badge: ESWComponent {
     }
 }
 
+/// Overloaded on its return type, as a component could already be before live components.
+private enum DualTag {
+    static func render(name: String) -> String { "<b>\(ESW.escape(name))</b>" }
+    static func render(name: String) -> ESWLiveRender { #live("<i>{name}</i>") }
+}
+
+/// An optional slot spelled with `nil`, the other natural default besides `.empty`.
+private struct Note: ESWComponent {
+    static func render(title: String, footer: ESWLiveRender? = nil) -> ESWLiveRender {
+        #live("<article>{title}<footer>{footer}</footer></article>")
+    }
+}
+
 private struct Item {
     let id: Int
     let name: String
@@ -111,6 +124,29 @@ struct LiveComponentTests {
 
     @Test func omittedSlotsRenderNothing() {
         #expect(Panel.render(title: "x").html == "<article><h2>x</h2><footer></footer></article>")
+    }
+
+    @Test func aComponentOverloadedOnItsReturnTypeKeepsItsStringVersion() {
+        let name = "<x>"
+        #expect(#hesw("<p><.dual-tag name={name} /></p>") == "<p><b>&lt;x&gt;</b></p>")
+        let live = #live("<p><.dual-tag name={name} /></p>")
+        #expect(live.dynamics == ["<b>&lt;x&gt;</b>"])
+        #expect(live.keyed.isEmpty)
+    }
+
+    @Test func optionalRendersNestOrRenderNothing() {
+        func live(_ footer: ESWLiveRender?) -> ESWLiveRender { #live("<p>{footer}</p>") }
+        func string(_ footer: ESWLiveRender?) -> String { #hesw("<p>{footer}</p>") }
+        #expect(live(nil).html == "<p></p>")
+        #expect(string(nil) == "<p></p>")
+        #expect(live(card("a", "b")).html == "<p><h2>a</h2><p>b</p></p>")
+        #expect(string(card("a", "b")) == "<p><h2>a</h2><p>b</p></p>")
+        let patch = live(nil).diff(to: live(card("a", "b")))
+        #expect(patch.statics == nil && patch.dynamics.isEmpty && patch.keyed?["0"] != nil)
+        #expect(#live(#"<.note title="t"><:footer>F</:footer></.note>"#).html == "<article>t<footer>F</footer></article>")
+        #expect(#hesw(#"<.note title="t" />"#) == "<article>t<footer></footer></article>")
+        // A bare nil still means "no text", as before.
+        #expect(#hesw("<p>{nil}</p>") == "<p></p>")
     }
 
     @Test func stringComponentsStayOpaqueAndUnchanged() {
