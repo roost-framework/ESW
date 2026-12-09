@@ -47,10 +47,12 @@ export async function checkClientDOM(page) {
         if (event.detail.state === "expired") { clearTimeout(timeout); resolve(); }
       });
     });
+    let reloadEvents = 0;
+    root.addEventListener("esw:reload", event => { reloadEvents++; event.preventDefault(); });
     client.status("connected");
     client.push("denied");
     await terminal;
-    const expired = [root.dataset.eswState, client.queue.length, root.getAttribute("aria-busy")];
+    const expired = [root.dataset.eswState, client.queue.length, root.getAttribute("aria-busy"), reloadEvents];
     client.dispose();
     root.remove();
     return { preserved, serialized, newer, reset, expired };
@@ -61,6 +63,115 @@ export async function checkClientDOM(page) {
   assert.equal(result.serialized.elements[0], "field");
   assert.equal(result.newer, "newer draft");
   assert.deepEqual(result.reset, ["normalized", "saved", false, ["a"]]);
-  assert.deepEqual(result.expired, ["expired", 0, "false"]);
+  assert.deepEqual(result.expired, ["expired", 0, "false", 1]);
   console.log("PASS: checkbox/select/textarea drafts, ignored DOM, submitter, field-name collisions, newer edits, form reset");
+}
+
+// Each case gets a fresh page, so sessionStorage (the reload-loop guard) starts empty.
+// Stream URLs answer 204 like a missing instance; `close` detaches them first so the
+// case expires the root itself.
+export async function checkExpiryReload(browser, url) {
+  const errors = [];
+  const open = async () => {
+    const page = await browser.newPage();
+    page.on("pageerror", error => errors.push(error.message));
+    await page.addInitScript(() => {
+      window.mountLive = async (count, close) => {
+        const { LiveClient } = await import("/_live/assets/esw-live.js");
+        return Array.from({ length: count }, (_, index) => {
+          const root = document.createElement("div");
+          root.dataset.eswLive = "";
+          root.dataset.eswStream = `/_live/expiry-${index}/stream`;
+          root.dataset.eswEvent = `/_live/expiry-${index}/event`;
+          root.innerHTML = `<input id="draft-${index}" name="draft">`;
+          document.body.append(root);
+          const client = new LiveClient(root);
+          if (close) { client.source.close(); client.status("disconnected"); }
+          return client;
+        });
+      };
+      window.expiredState = () => new Promise(resolve => {
+        const check = () => [...document.querySelectorAll("[data-esw-live]")].every(root => root.dataset.eswState === "expired") ? resolve() : setTimeout(check, 20);
+        check();
+      });
+      window.setVisibility = state => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+        document.dispatchEvent(new Event("visibilitychange"));
+      };
+    });
+    await page.goto(url);
+    return page;
+  };
+  // Resolves true if the page reloads within the window after `script` runs.
+  const run = async (page, script) => {
+    const reloaded = page.waitForEvent("load", { timeout: 1500 }).then(() => true, () => false);
+    await page.evaluate(script).catch(error => { if (!/context was destroyed|navigat/i.test(error.message)) throw error; });
+    return reloaded;
+  };
+
+  // A missing instance's 204 reloads the page once; expiring again right after
+  // that automatic reload stays expired instead of looping.
+  let page = await open();
+  assert.equal(await run(page, () => window.mountLive(1, false)), true, "clean expiry must reload");
+  assert.equal(await run(page, async () => { await window.mountLive(1, false); await window.expiredState(); }), false, "second expiry must not reload");
+  assert.equal(await page.evaluate(() => document.querySelector("[data-esw-live]").dataset.eswState), "expired");
+  await page.close();
+
+  // An unacknowledged edit in any live root blocks the reload; esw:status still fires.
+  page = await open();
+  assert.equal(await run(page, async () => {
+    const [client, other] = await window.mountLive(2, true);
+    const input = other.root.querySelector("input");
+    input.value = "draft"; input.dispatchEvent(new Event("input", { bubbles: true }));
+    client.root.addEventListener("esw:status", event => { window.statusEvent = event.detail.state; });
+    client.status("expired");
+  }), false, "dirty control must block the reload");
+  assert.deepEqual(await page.evaluate(() => [window.statusEvent, document.querySelector("#draft-1").value]), ["expired", "draft"]);
+  await page.close();
+
+  // A hidden page defers until visible; page teardown cancels a deferred reload.
+  page = await open();
+  assert.equal(await run(page, async () => {
+    window.setVisibility("hidden");
+    (await window.mountLive(1, true))[0].status("expired");
+  }), false, "hidden page must not reload");
+  assert.equal(await run(page, () => window.setVisibility("visible")), true, "visible page must reload");
+  await page.close();
+  page = await open();
+  assert.equal(await run(page, async () => {
+    window.setVisibility("hidden");
+    (await window.mountLive(1, true))[0].status("expired");
+    window.dispatchEvent(new PageTransitionEvent("pagehide"));
+    window.setVisibility("visible");
+  }), false, "disposed clients must not reload");
+  await page.close();
+
+  // preventDefault() on the cancelable esw:reload event keeps the page.
+  page = await open();
+  assert.equal(await run(page, async () => {
+    const [client] = await window.mountLive(1, true);
+    client.root.addEventListener("esw:reload", event => { window.reloadEvent = event.cancelable; event.preventDefault(); });
+    client.status("expired");
+  }), false, "preventDefault must cancel the reload");
+  assert.equal(await page.evaluate(() => window.reloadEvent), true);
+  await page.close();
+
+  // Without sessionStorage the loop guard cannot work, so the page stays expired.
+  page = await open();
+  assert.equal(await run(page, async () => {
+    Object.defineProperty(window, "sessionStorage", { configurable: true, get() { throw new DOMException("denied", "SecurityError"); } });
+    (await window.mountLive(1, true))[0].status("expired");
+  }), false, "unavailable storage must not reload");
+  await page.close();
+
+  // Two expiring roots cause one reload.
+  page = await open();
+  let loads = 0;
+  page.on("load", () => loads++);
+  assert.equal(await run(page, () => window.mountLive(2, false)), true, "two roots must reload");
+  await page.waitForTimeout(1000);
+  assert.equal(loads, 1, "two roots must reload once");
+  await page.close();
+  assert.deepEqual(errors, []);
+  console.log("PASS: expiry reloads once, keeps dirty drafts, avoids loops, waits while hidden, honours preventDefault and teardown, one reload for two roots");
 }

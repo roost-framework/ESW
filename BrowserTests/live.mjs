@@ -190,6 +190,8 @@ try {
   assert.deepEqual(errors, []);
   mkdirSync(new URL("./artifacts", import.meta.url), { recursive: true });
   await page.screenshot({ path: fileURLToPath(new URL("./artifacts/live-demo.png", import.meta.url)), fullPage: true });
+  // Keep the expired page so the rejected event below reaches the revoked instance.
+  await root.evaluate(element => element.addEventListener("esw:reload", event => event.preventDefault()));
   assert.equal((await context.request.post(`${url}/invalidate`, { headers })).status(), 204);
   await eventually(async () => await root.getAttribute("data-esw-state") === "expired", "Revoked instance did not stop reconnecting");
   await page.getByRole("button", { name: "Increase", exact: true }).click();

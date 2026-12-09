@@ -98,7 +98,7 @@ Read `event.value("name")` for the first field value or `event.values["choice"]`
 
 Give forms, controls, and reorderable rows stable HTML IDs. The client preserves focus, selection, and dirty control values, including blurred controls. An acknowledgement releases only edits included in that event; newer edits remain protected. A native form reset, or `client.resetForm(form)`, restores the most recently rendered server values and cancels unsent debounced changes. It does not cancel events already sent or queued. Ignored regions are appropriate for independently managed widgets, not nested live views.
 
-The live root exposes `data-esw-state`, `data-esw-revision`, and `aria-busy`. Subscribe directly to its `esw:status`, `esw:update`, and `esw:error` events for application UI. These custom events do not bubble. `esw:error` contains `detail.message`; no server exception details are sent to the browser. Controls are not automatically disabled. A no-op event still receives an acknowledgement and clears loading.
+The live root exposes `data-esw-state`, `data-esw-revision`, and `aria-busy`. Subscribe directly to its `esw:status`, `esw:update`, `esw:error`, and cancelable `esw:reload` events for application UI. These custom events do not bubble. `esw:error` contains `detail.message`; no server exception details are sent to the browser. Controls are not automatically disabled. A no-op event still receives an acknowledgement and clears loading.
 
 ```javascript
 import { connectLiveViews } from "/_live/assets/esw-live.js";
@@ -109,7 +109,23 @@ client.root.addEventListener("esw:error", event => {
 });
 ```
 
-Page teardown disposes clients; a page restored from the browser's back/forward cache reconnects. Code removing a live root directly should call `client.dispose()` first. An expired instance reports `expired` and requires a reload; it is not silently remounted with lost state.
+Page teardown disposes clients; a page restored from the browser's back/forward cache reconnects. Code removing a live root directly should call `client.dispose()` first.
+
+An expired instance (a 204 stream response, or a 401, 403 or 404 event response) reports `expired` and is never silently remounted in place. By default the client then reloads the page, which mounts a fresh instance, unless:
+
+- a control in any live root on the page holds an edit the server has not acknowledged; the page stays `expired` so the user or application can keep the input;
+- the page was reloaded for this reason less than 10 seconds ago, which prevents reload loops. The time is kept in `sessionStorage`; when storage is unavailable the client never reloads;
+- the document is hidden; the check runs again whenever the page becomes visible;
+- a listener calls `preventDefault()` on the cancelable `esw:reload` event dispatched on each expired root (`detail.reason` is `"expired"`);
+- the client was disposed, including during page teardown.
+
+Several expired roots cause one reload. `esw:status` still fires with `expired` before any reload. To keep expired pages, as before:
+
+```javascript
+for (const client of connectLiveViews()) {
+  client.root.addEventListener("esw:reload", event => event.preventDefault());
+}
+```
 
 ## Rendering, ordering, and recovery
 

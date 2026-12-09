@@ -73,14 +73,35 @@ application. `connectLiveViews()` reuses existing clients for roots it has alrea
 connected. Events queue until a connection is ready, with a 64-event browser limit.
 
 The root exposes `data-esw-state`, `data-esw-revision`, and `aria-busy`, plus
-`esw:status`, `esw:update`, and `esw:error` custom events. Listen on the root because
+`esw:status`, `esw:update`, `esw:error`, and cancelable `esw:reload` custom events. Listen on the root because
 these events do not bubble. Controls are not automatically disabled.
 
 A native form reset or `client.resetForm(form)` restores the most recent server
 values and cancels unsent debounced changes. It does not cancel queued or sent
 events. Call `client.dispose()` before removing a root yourself. Normal page
 teardown disposes clients, and back/forward-cache restoration reconnects them.
-An expired instance requires a page reload rather than a silent state reset.
+
+### Expired instances
+
+An expired instance is never silently reset in place. The root reports `expired`
+(after a 204 stream response or a 401, 403 or 404 event response), then the
+client reloads the page by default, which mounts a fresh instance. It stays
+`expired` instead when:
+
+- any live root on the page has a control with an edit the server has not
+  acknowledged, so unsent input is never discarded;
+- the page was automatically reloaded for this reason less than 10 seconds ago,
+  remembered in `sessionStorage`; without storage the client never reloads;
+- the document is hidden; the check runs again when the page becomes visible;
+- a listener calls `preventDefault()` on the cancelable `esw:reload` event
+  dispatched on each expired root, with `detail.reason == "expired"`;
+- the client was disposed, including during page teardown.
+
+Several expired roots cause a single reload. Opt out per occurrence with:
+
+```javascript
+client.root.addEventListener("esw:reload", event => event.preventDefault());
+```
 
 ### Existing applications
 

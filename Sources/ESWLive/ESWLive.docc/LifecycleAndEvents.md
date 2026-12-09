@@ -90,6 +90,9 @@ has succeeded; a shut-down host cannot accept new mounts.
 An instance whose page never connects, or whose stream ends without a reconnect,
 closes after the idle timeout, so abandoned page loads do not hold host capacity
 for the full lifetime. All state, streams, and retry history are process-local. Expiry closes the
-instance; a browser reload creates a new one. There is no cross-node registry,
+instance; a browser reload creates a new one. The bundled client reloads the page
+by itself when an instance has expired, unless a control holds unsent edits, the
+page is hidden, it already reloaded for this reason within 10 seconds, or the
+application cancels the `esw:reload` event (see <doc:BrowserIntegration>). There is no cross-node registry,
 restart persistence, nested stateful live components, or managed lifecycle for
 tasks created by application code.

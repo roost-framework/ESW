@@ -2,11 +2,13 @@ import { Idiomorph } from "./idiomorph.js";
 import { applyRenderPatch, renderHTML } from "./live-render.js";
 
 const clients = new WeakMap();
+const reloadKey = "esw:live-reload";
 
 /** One live root, one ordered event queue, and one revisioned render cache. */
 export class LiveClient {
   constructor(root) {
     this.root = root;
+    clients.set(root, this);
     this.revision = null;
     this.statics = null;
     this.dynamics = [];
@@ -63,6 +65,12 @@ export class LiveClient {
     }
     this.root.dataset.eswState = value;
     this.root.dispatchEvent(new CustomEvent("esw:status", { detail: { state: value } }));
+    if (value === "expired") reloadExpired();
+  }
+
+  /** Whether a control inside this root holds an edit the server has not acknowledged. */
+  hasUnsentEdits() {
+    return [...this.root.querySelectorAll("*")].some(element => this.dirty.has(element));
   }
 
   connect() {
@@ -305,6 +313,25 @@ export class LiveClient {
   }
 }
 
+/**
+ * Reloads the page once its expired live roots can be remounted safely: never
+ * over unsent edits in any root, while hidden, within 10 seconds of the previous
+ * automatic reload (remembered in sessionStorage; without it, never), or when a
+ * cancelable `esw:reload` event on an expired root is prevented.
+ */
+function reloadExpired() {
+  const live = [...document.querySelectorAll("[data-esw-live]")].map(root => clients.get(root)).filter(client => client && !client.disposed);
+  const expired = live.filter(client => client.expired);
+  if (!expired.length || live.some(client => client.hasUnsentEdits()) || document.visibilityState !== "visible") return;
+  try {
+    if (Math.abs(Date.now() - Number(sessionStorage.getItem(reloadKey))) < 10000) return;
+    const allowed = expired.map(client => client.root.dispatchEvent(new CustomEvent("esw:reload", { cancelable: true, detail: { reason: "expired" } })));
+    if (allowed.includes(false)) return;
+    sessionStorage.setItem(reloadKey, String(Date.now()));
+  } catch { return; }
+  location.reload();
+}
+
 export function connectLiveViews(scope = document) {
   return [...scope.querySelectorAll("[data-esw-live]")].map(root => {
     if (!clients.has(root) || clients.get(root).disposed) clients.set(root, new LiveClient(root));
@@ -317,4 +344,5 @@ else connectLiveViews();
 window.addEventListener("pagehide", () => {
   for (const root of document.querySelectorAll("[data-esw-live]")) clients.get(root)?.dispose();
 });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reloadExpired(); });
 window.addEventListener("pageshow", event => { if (event.persisted) connectLiveViews(); });
