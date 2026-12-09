@@ -170,9 +170,7 @@ public struct CodeGenerator {
                 let key = group.key.replacingHyphens()
                 var slotLines: [String] = []
                 if group.value.count == 1, let slot = group.value.first, slot.attributes.isEmpty {
-                    slotLines.append("        \(key): {")
-                    emitContent(&slotLines, nodes: slot.nodes)
-                    slotLines.append("        }()")
+                    emitImmediateSlot(&slotLines, label: key, nodes: slot.nodes, live: live)
                 } else {
                     slotLines.append("        \(key): ESW.slots {")
                     for slot in group.value { emitSlotEntry(&slotLines, slot: slot) }
@@ -188,9 +186,7 @@ public struct CodeGenerator {
                     emitContent(&contentLines, nodes: node.defaultSlot)
                     contentLines.append("        }")
                 } else {
-                    contentLines.append("        content: {")
-                    emitContent(&contentLines, nodes: node.defaultSlot)
-                    contentLines.append("        }()")
+                    emitImmediateSlot(&contentLines, label: "content", nodes: node.defaultSlot, live: live)
                 }
                 arguments.append(("content", contentLines))
             }
@@ -207,6 +203,15 @@ public struct CodeGenerator {
         return emittedLocation
     }
 
+    /// Content rendered where the component is called. `ESW.slot` builds it as `String` or as
+    /// `ESWLiveRender`, whichever the component's parameter takes, so a live component can diff it.
+    private func emitImmediateSlot(_ lines: inout [String], label: String, nodes: [RenderNode], live: Bool) {
+        lines.append("        \(label): ESW.slot { \(generatedBufferName) in")
+        emitNodeBody(&lines, nodes: nodes, bufferName: generatedBufferName, live: live)
+        lines.append("        }")
+    }
+
+    /// Deferred content (`:let` bodies and `ESWSlot` entries) always renders to a `String`.
     private func emitContent(_ lines: inout [String], nodes: [RenderNode]) {
         let bufferName = generatedBufferName
         lines.append("            var \(bufferName) = ESWBuffer()")

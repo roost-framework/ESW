@@ -149,7 +149,7 @@ struct ComponentTagTests {
         #expect(output.contains("Card.render("))
         #expect(output.contains("header:"))
         // Slots should be alphabetically ordered in generated code
-        #expect(output.contains("header: {"))
+        #expect(output.contains("header: ESW.slot { _buf in"))
         #expect(output.contains("var _buf = ESWBuffer()"))
         #expect(output.contains("return _buf.finalize()"))
     }

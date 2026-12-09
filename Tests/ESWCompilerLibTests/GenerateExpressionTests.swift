@@ -62,22 +62,22 @@ struct GenerateExpressionTests {
 
     @Test func namedSlotWithOutputTag() throws {
         let output = try generateExpression("<.card><:header><%= title %></:header></.card>")
-        #expect(output.contains("header: {"))
+        #expect(output.contains("header: ESW.slot { _buf in"))
         #expect(output.contains("_buf.appendEscaped(title)"))
-        #expect(!output.contains("header: {,"))
+        #expect(!output.contains("header: ESW.slot {,"))
     }
 
     @Test func defaultSlotWithOutputTag() throws {
         let output = try generateExpression("<.card><%= body %></.card>")
-        #expect(output.contains("content: {"))
+        #expect(output.contains("content: ESW.slot { _buf in"))
         #expect(output.contains("_buf.appendEscaped(body)"))
-        #expect(!output.contains("content: {,"))
+        #expect(!output.contains("content: ESW.slot {,"))
     }
 
     @Test func namedSlotWithCodeBlock() throws {
         let output = try generateExpression("<.card><:header><% let x = 1 %></:header></.card>")
-        #expect(output.contains("header: {"))
+        #expect(output.contains("header: ESW.slot { _buf in"))
         #expect(output.contains("let x = 1"))
-        #expect(!output.contains("header: {,"))
+        #expect(!output.contains("header: ESW.slot {,"))
     }
 }

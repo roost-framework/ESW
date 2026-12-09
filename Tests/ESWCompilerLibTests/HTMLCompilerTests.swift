@@ -127,3 +127,43 @@ struct LiveDirectiveCompilerTests {
         #expect(output.contains("__esw_rows.append { _buf in"))
     }
 }
+
+@Suite("Immediate slot code generation")
+struct ImmediateSlotTests {
+    /// The generated expression with each line trimmed and joined by one space.
+    private func expression(_ source: String, live: Bool = false) throws -> String {
+        try compileExpression(source: source, syntax: .hesw, live: live)
+            .split(separator: "\n").map { $0.drop(while: \.isWhitespace) }.joined(separator: " ")
+    }
+
+    @Test func immediateSlotsUseESWSlot() throws {
+        let output = try expression(#"<.card title="t"><:footer>F</:footer>Body</.card>"#)
+        #expect(output.contains(##"footer: ESW.slot { _buf in _buf.append(#"F"#) },"##))
+        #expect(output.contains(##"content: ESW.slot { _buf in _buf.append(#"Body"#) } ))"##))
+        // Only the template's own buffer and its closing call remain.
+        #expect(output.ranges(of: "ESWBuffer()").count == 1)
+        #expect(output.ranges(of: "}()").count == 1)
+    }
+
+    @Test func liveSlotBodiesUseStableSlots() throws {
+        let source = "<.card><p :if={show}>{n}</p></.card>"
+        let live = try expression(source, live: true)
+        #expect(live.contains("content: ESW.slot { _buf in _buf.appendKeyed { __esw_rows in if show { __esw_rows.append { _buf in"))
+        let string = try expression(source)
+        #expect(string.contains("content: ESW.slot { _buf in if show {"))
+        #expect(!string.contains("appendKeyed"))
+    }
+
+    @Test func deferredSlotsKeepStringBuffers() throws {
+        let source = #"<.form :let={f}><input name={f.name} /></.form><UI.table><:col label="A" :let={row}>{row}</:col></UI.table>"#
+        let output = try expression(source, live: true)
+        #expect(output.contains("content: { __esw_slot_value in let f = __esw_slot_value var _buf = ESWBuffer()"))
+        #expect(output.contains(##"ESWSlot(attributes: .init(label: #"A"#)) { __esw_slot_value in let row = __esw_slot_value var _buf = ESWBuffer()"##))
+        #expect(!output.contains("ESW.slot {"))
+    }
+
+    @Test func emptySlotBodyCompilesToAnEmptyClosure() throws {
+        let output = try expression("<.card><:footer><%# note %></:footer></.card>")
+        #expect(output.contains("footer: ESW.slot { _buf in } ))"))
+    }
+}

@@ -29,10 +29,10 @@ struct ComponentArgumentOrderTests {
         """
         let template = #"<UI.card title="t"><:footer>F</:footer><:header>H</:header>Body</UI.card>"#
         let output = compact(try generate(template, card))
-        let positions = ["content: {", "title: #\"t\"#,", "header: {", "footer: {"].map { output.firstRange(of: $0)!.lowerBound }
+        let positions = ["content: ESW.slot {", "title: #\"t\"#,", "header: ESW.slot {", "footer: ESW.slot {"].map { output.firstRange(of: $0)!.lowerBound }
         #expect(positions == positions.sorted())
-        #expect(output.contains("return _buf.finalize() }(), title:"))
-        #expect(output.contains("footer: { var _buf = ESWBuffer() _buf.append(#\"F\"#) return _buf.finalize() }() ))"))
+        #expect(output.contains("_buf.append(#\"Body\"#) }, title:"))
+        #expect(output.contains("footer: ESW.slot { _buf in _buf.append(#\"F\"#) } ))"))
     }
 
     @Test func boundContentAndSlotArraysAreReordered() throws {
