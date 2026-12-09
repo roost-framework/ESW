@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -15,11 +16,33 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 MODULES = ("ESW", "ESWLive", "ESWCompilerLib")
+# Libraries a documented module re-exports. Swift 6.4 lists their symbols in that
+# module's graph; earlier toolchains leave them out, which breaks the catalog's links.
+REEXPORTS = {"ESWCompilerLib": ("ESWNaming",)}
 
 
 def run(arguments, check=True, **kwargs):
     print("+ " + shlex.join(str(argument) for argument in arguments), flush=True)
     return subprocess.run([str(argument) for argument in arguments], check=check, **kwargs)
+
+
+def include_reexports(graph, sources):
+    """Add the re-exported libraries' symbols to a module graph that lacks them."""
+    data = json.loads(graph.read_text())
+    known = {symbol["identifier"]["precise"] for symbol in data["symbols"]}
+    for source in sources:
+        if not source.is_file():
+            continue
+        exported = json.loads(source.read_text())
+        missing = [symbol for symbol in exported["symbols"] if symbol["identifier"]["precise"] not in known]
+        if not missing:
+            continue
+        known.update(symbol["identifier"]["precise"] for symbol in missing)
+        data["symbols"] += missing
+        data["relationships"] += [relationship for relationship in exported.get("relationships", [])
+                                  if relationship not in data["relationships"]]
+        print(f"Added {len(missing)} re-exported symbols from {source.name} to {graph.name}", flush=True)
+    graph.write_text(json.dumps(data))
 
 
 def main():
@@ -82,6 +105,9 @@ def main():
                 raise RuntimeError(f"Missing symbol graph for {module}: {graph}")
             for source in [graph, *graphs.glob(f"{module}@*.symbols.json")]:
                 shutil.copy2(source, module_graphs / source.name)
+            if module in REEXPORTS:
+                include_reexports(module_graphs / graph.name,
+                                  [graphs / f"{name}.symbols.json" for name in REEXPORTS[module]])
             archive = workspace / f"{module}.doccarchive"
             run([docc, "convert", ROOT / "Sources" / module / f"{module}.docc",
                  "--additional-symbol-graph-dir", module_graphs,
