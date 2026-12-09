@@ -41,7 +41,7 @@ func compileWithStyles(source: String, filename: String, sourceFile: String, emi
     let (generator, styles) = try generator(source: source, filename: filename, sourceFile: sourceFile,
                                             emitSourceLocations: emitSourceLocations, syntax: syntax, view: view,
                                             scope: Naming.scopeID(for: filename), components: components)
-    return (try generator.generate(), styles)
+    return (generator.generate(), styles)
 }
 
 /// Generates an immediately invoked Swift closure expression for macro expansion.
