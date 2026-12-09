@@ -30,7 +30,7 @@ The adapter package has local dependencies intentionally. Publishing it requires
 ```swift
 import ESWLive
 
-struct Counter: LiveView {
+struct Counter: Interactive {
     func mount(_ context: LiveContext) async throws -> Int { 0 }
 
     func handleEvent(_ event: LiveEvent, state: Int) async throws -> Int {
@@ -48,7 +48,7 @@ struct Counter: LiveView {
 
 `LiveContext.parameters` and `.session` are explicitly supplied by trusted server code. They are not merged with browser event values. `isConnected` is false for the initial HTTP render and true for the first stream mount. Mount must tolerate both calls. Reconnecting to an existing instance reuses its connected state and sends a fresh snapshot; a reload creates a new instance.
 
-For file templates, the existing build plugin recognizes `Views/counter.live.heex` and generates `renderCounterLive(...) -> ESWLiveRender`. Parameters, imports, HTML checking, escaping, components, and typed slots work as in ordinary HEEx files. `#live` is the inline equivalent. Normal `.heex`/`.esw` functions still return `String`; `#render` remains a String macro.
+For file templates, the existing build plugin recognizes `Views/counter.live.hesw` and generates `renderCounterLive(...) -> ESWLiveRender`. Parameters, imports, HTML checking, escaping, components, and typed slots work as in ordinary HESW files. `#live` is the inline equivalent. Normal `.hesw`/`.esw` functions still return `String`; `#render` remains a String macro.
 
 ## Add it to a Peregrine app
 
