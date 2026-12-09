@@ -129,8 +129,14 @@ assert(ESWStyles.css.contains("@scope ([data-esw=\"scoped-card-c2471d11\"]) to (
 assert(ESWStyles.css.contains(".title { font-weight: bold; }"))
 // Component arguments follow the Swift declaration order, not the template order.
 assert(renderNotice().hasPrefix("<aside class=\"info\"><b>Saved</b><span class=\"active\">New</span><small>Done</small></aside>"))
+// A live component nests in one slot of a live template and renders plain HTML in a string template.
+let liveCard = LiveCardPage(title: "<T>", note: "n", showNote: true, rows: ["a", "b"]).render()
+assert(liveCard.html == "<section id=\"card\"><article><h2>&lt;T&gt;</h2><p>n</p><i>a</i><i>b</i><span class=\"active\">n</span><footer>2 rows</footer></article></section>\n")
+assert(liveCard.dynamics == [""] && liveCard.keyed["0"]?.order == ["0"], "A live component occupies one nested slot")
+assert(renderCardPage(title: "<T>", rows: ["a"]).contains("<main><article><h2>&lt;T&gt;</h2><i>a</i><footer></footer></article></main>"))
 print("All ESW, HESW, macro, namespaced template, typed view, typed slot, and scoped style fixture assertions passed.")
 if CommandLine.arguments.dropFirst().first == "--keyed-wire" {
     print("KEYED_WIRE:" + (try keyedWireFixture()))
     print("NESTED_WIRE:" + (try nestedWireFixture()))
+    print("COMPONENT_WIRE:" + (try componentWireFixture()))
 }

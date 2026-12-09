@@ -26,3 +26,11 @@ struct Pill: ESWComponent {
         "<span\(active ? " class=\"active\"" : "")>\(ESW.escape(text))</span>"
     }
 }
+
+// A live component: in a live template its own values and its immediate slot content are
+// diffed individually. In a string template it renders the same HTML.
+struct LiveCard: ESWComponent {
+    static func render(title: String, footer: ESWLiveRender = .empty, content: ESWLiveRender = .empty) -> ESWLiveRender {
+        #live("<article><h2>{title}</h2>{content}<footer>{footer}</footer></article>")
+    }
+}

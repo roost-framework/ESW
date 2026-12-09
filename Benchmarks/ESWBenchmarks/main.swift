@@ -47,6 +47,21 @@ func liveUnkeyedTable(_ rows: [Row]) -> ESWLiveRender {
     """)
 }
 
+// A live component per row: its values are diffed one by one instead of as one HTML string.
+enum RowCard {
+    static func render(name: String, content: ESWLiveRender = .empty) -> ESWLiveRender {
+        #live("<td>{name}</td><td>{content}</td>")
+    }
+}
+
+func liveCards(_ rows: [Row]) -> ESWLiveRender {
+    #live("""
+    <table>
+      <tr :for={row in rows} :key={row.id}><td>{row.id}</td><.row-card name={row.name}>{row.note}</.row-card></tr>
+    </table>
+    """)
+}
+
 // Lower bound: the same markup without escaping or template machinery.
 func unescaped(_ rows: [Row]) -> String {
     var html = "<table>"
@@ -85,3 +100,6 @@ measure("Live render + diff, one row changed") { current.diff(to: liveTable(edit
 let currentUnkeyed = liveUnkeyedTable(rows)
 measure("Live table, 1,000 unkeyed rows") { liveUnkeyedTable(rows).dynamics.count }
 measure("Live render + diff, unkeyed, one row changed") { currentUnkeyed.diff(to: liveUnkeyedTable(edited)).dynamics.count }
+let currentCards = liveCards(rows)
+measure("Live component per row, 1,000 keyed rows") { liveCards(rows).dynamics.count }
+measure("Live component render + diff, one row changed") { currentCards.diff(to: liveCards(edited)).keyed?.count ?? 0 }

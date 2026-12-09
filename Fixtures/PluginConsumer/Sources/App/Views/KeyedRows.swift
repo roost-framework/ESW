@@ -77,3 +77,32 @@ func nestedWireFixture() throws -> String {
     }
     return String(decoding: try JSONEncoder().encode(updates), as: UTF8.self)
 }
+
+@ESWTemplate("live-card.live.hesw")
+struct LiveCardPage {
+    let title: String
+    let note: String
+    let showNote: Bool
+    let rows: [String]
+}
+
+/// A live component and the content passed to it patch value by value: title, branch,
+/// slot value, row append, row removal, empty list.
+func componentWireFixture() throws -> String {
+    let states = [
+        LiveCardPage(title: "Card", note: "n", showNote: false, rows: ["a"]),
+        LiveCardPage(title: "<Card>", note: "n", showNote: false, rows: ["a"]),
+        LiveCardPage(title: "<Card>", note: "n", showNote: true, rows: ["a"]),
+        LiveCardPage(title: "<Card>", note: "<m>", showNote: true, rows: ["a"]),
+        LiveCardPage(title: "<Card>", note: "<m>", showNote: true, rows: ["a", "b"]),
+        LiveCardPage(title: "<Card>", note: "<m>", showNote: true, rows: ["b"]),
+        LiveCardPage(title: "<Card>", note: "<m>", showNote: true, rows: []),
+    ]
+    let renders = states.map { $0.render() }
+    let updates = renders.enumerated().map { index, render in
+        KeyedWireUpdate(revision: index + 1, baseRevision: index == 0 ? nil : index,
+                        render: index == 0 ? render.snapshot : renders[index - 1].diff(to: render),
+                        expectedHTML: render.html)
+    }
+    return String(decoding: try JSONEncoder().encode(updates), as: UTF8.self)
+}

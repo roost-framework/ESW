@@ -1,0 +1,1 @@
+<section id="card"><.live-card title={title}><:footer>{rows.count} rows</:footer><p :if={showNote}>{note}</p><i :for={row in rows}>{row}</i><.pill text={note} active /></.live-card></section>

@@ -72,6 +72,20 @@ assert.equal(removedMiddle.keyed["2"].entries["1"].statics, undefined);
 assert.deepEqual(edited.keyed["2"].entries, { "0": { dynamics: {}, keyed: { "2": { entries: { "1": { dynamics: { "0": "&lt;2&gt;" } } } } } } });
 console.log("PASS: nested :if / unkeyed :for slots, toggle, append, middle removal, inner edit, clear, restore");
 
+const componentWire = output.split("\n").find(line => line.startsWith("COMPONENT_WIRE:"));
+assert(componentWire, "Swift fixture must produce live component patches");
+const componentUpdates = JSON.parse(componentWire.slice("COMPONENT_WIRE:".length));
+let componentCache;
+for (const update of componentUpdates) {
+  componentCache = applyRenderPatch(componentCache, update.render);
+  assert.equal(renderHTML(componentCache), update.expectedHTML, `Component Swift / JS agreement at revision ${update.revision}`);
+  if (update.revision > 1) assert.equal(update.render.statics, undefined, `Revision ${update.revision} must be incremental`);
+}
+const [, retitled, shown] = componentUpdates.map(update => update.render);
+assert.deepEqual(retitled, { dynamics: {}, keyed: { "0": { entries: { "0": { dynamics: { "0": "&lt;Card&gt;" } } } } } });
+assert.deepEqual(shown.keyed["0"].entries["0"].keyed["1"].entries["0"].keyed["0"].order, ["0"]);
+console.log("PASS: live component and its slot content, title, branch, slot value, row append and removal, empty");
+
 const assets = new Map(["esw-live.js", "live-render.js", "idiomorph.js"].map(name => [
   `/_live/assets/${name}`, readFileSync(new URL(`../Sources/ESWLive/Resources/${name}`, import.meta.url)),
 ]));

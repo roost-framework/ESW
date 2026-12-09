@@ -1,0 +1,5 @@
+<%!
+var title: String
+var rows: [String]
+%>
+<main><.live-card title={title}><i :for={row in rows}>{row}</i></.live-card></main>
