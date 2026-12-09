@@ -47,6 +47,21 @@ public struct ESWBuffer: Sendable {
         content += string
     }
 
+    /// Appends the HTML of a structured render, such as a live component's result.
+    public mutating func appendUnsafe(_ render: ESWLiveRender) {
+        content += render.html
+    }
+
+    /// Appends the HTML of a structured render written as `{render}`; its values are already escaped.
+    public mutating func appendEscaped(_ render: ESWLiveRender) {
+        content += render.html
+    }
+
+    /// Renders a positional row of an unkeyed `:for` or an `:if` as ordinary HTML.
+    public mutating func append(_ body: (inout ESWBuffer) -> Void) {
+        body(&self)
+    }
+
     /// Renders a keyed comprehension as ordinary HTML in a string template.
     public mutating func appendKeyed(_ body: (inout ESWBuffer) -> Void) {
         body(&self)

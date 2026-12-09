@@ -21,6 +21,9 @@ public struct ESWLiveRender: Codable, Equatable, Sendable {
         self.keyed = keyed
     }
 
+    /// A render with no content, the default for an optional slot of a live component.
+    public static let empty = ESWLiveRender(statics: [""], dynamics: [])
+
     /// The complete HTML obtained by interleaving the spans.
     public var html: String {
         var result = statics[0]
@@ -219,6 +222,14 @@ public struct ESWLiveBuffer: Sendable {
         dynamics.append(html)
         statics.append("")
     }
+    /// Nests a structured render, such as a live component's result or its slot content, in one
+    /// dynamic slot, so its own values are diffed individually. The slot is a comprehension of one row.
+    public mutating func appendUnsafe(_ render: ESWLiveRender) {
+        keyed[String(dynamics.count)] = ESWKeyedRender(order: ["0"], entries: ["0": render])
+        appendUnsafe("")
+    }
+    /// Nests a structured render written as `{render}`; its values are already escaped.
+    public mutating func appendEscaped(_ render: ESWLiveRender) { appendUnsafe(render) }
     /// Returns a snapshot without clearing the buffer.
     public func finalize() -> ESWLiveRender { ESWLiveRender(statics: statics, dynamics: dynamics, keyed: keyed) }
 

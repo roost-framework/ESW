@@ -47,6 +47,26 @@ extension ESW {
     }
 }
 
+extension ESW {
+    /// Builds the content of a component's immediate slot as HTML. Generated code passes
+    /// the result to a slot parameter of type `String`.
+    public static func slot(_ body: (inout ESWBuffer) -> Void) -> String {
+        var buffer = ESWBuffer()
+        body(&buffer)
+        return buffer.finalize()
+    }
+
+    /// Builds the same content as a structured render, for a slot parameter of type
+    /// ``ESWLiveRender``. The parameter's type selects this overload; a loosely typed
+    /// parameter receives a `String`.
+    @_disfavoredOverload
+    public static func slot(_ body: (inout ESWLiveBuffer) -> Void) -> ESWLiveRender {
+        var buffer = ESWLiveBuffer()
+        body(&buffer)
+        return buffer.finalize()
+    }
+}
+
 /// Slot bodies already escape dynamic text. The result can be embedded with
 /// `{renderSlot(entry, value)}` without escaping its HTML a second time.
 public func renderSlot<Attributes, Input>(_ slot: ESWSlot<Attributes, Input>, _ input: Input) -> ESWValue {
