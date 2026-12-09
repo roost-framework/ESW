@@ -17,9 +17,9 @@ ROOT = Path(__file__).resolve().parent.parent
 MODULES = ("ESW", "ESWLive", "ESWCompilerLib")
 
 
-def run(arguments, **kwargs):
+def run(arguments, check=True, **kwargs):
     print("+ " + shlex.join(str(argument) for argument in arguments), flush=True)
-    return subprocess.run([str(argument) for argument in arguments], check=True, **kwargs)
+    return subprocess.run([str(argument) for argument in arguments], check=check, **kwargs)
 
 
 def main():
@@ -52,12 +52,21 @@ def main():
     # path also keeps signed SwiftPM resource bundles outside synced source folders.
     result = run(["swift", "package", "--package-path", ROOT, "--scratch-path", scratch,
                   "dump-symbol-graph", "--minimum-access-level", "public",
-                  "--skip-synthesized-members"], stdout=subprocess.PIPE, text=True)
+                  "--skip-synthesized-members"], check=False, stdout=subprocess.PIPE, text=True)
     print(result.stdout, end="", flush=True)
+    # Swift 6.3 exits non-zero here because it cannot extract the package's test module,
+    # after writing the library graphs. A missing library graph is still rejected below.
+    if result.returncode != 0:
+        print(f"dump-symbol-graph exited with status {result.returncode}; "
+              "continuing with the graphs it wrote", file=sys.stderr, flush=True)
     match = re.search(r"^Files written to (.+)$", result.stdout, re.MULTILINE)
-    if not match:
-        raise RuntimeError("SwiftPM did not report its symbol graph output directory")
-    graphs = Path(match.group(1).strip())
+    if match:
+        graphs = Path(match.group(1).strip())
+    else:
+        written = next(scratch.rglob(f"{MODULES[0]}.symbols.json"), None) if result.returncode else None
+        if written is None:
+            raise RuntimeError("SwiftPM did not report its symbol graph output directory")
+        graphs = written.parent
     output.parent.mkdir(parents=True, exist_ok=True)
 
     # Each catalog receives only its own module's graphs. Keep conversion outputs
