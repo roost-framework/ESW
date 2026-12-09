@@ -341,14 +341,23 @@ public struct Tokenizer {
         throw ESWTokenizerError.unterminatedTag(file: file, line: tagLine, column: tagColumn)
     }
 
+    /// True when `<UI.table` / `</UI.table` starts a qualified component tag. In `.hesw` any uppercase
+    /// dotted name qualifies (it is never HTML, so the component diagnostic is the useful one). In `.esw`
+    /// the name must be well formed and end at whitespace, `>` or (opening only) `/`, so text such as
+    /// `<John.Doe@example.com>` stays text.
     func isQualifiedComponentTag(closing: Bool) -> Bool {
         var offset = closing ? 2 : 1
         guard peek() == "<", let first = peek(offset: offset), first.isUppercase else { return false }
+        var name = ""
         while let c = peek(offset: offset), c.isLetter || c.isNumber || c == "_" || c == "." {
-            if c == "." { return true }
+            name.append(c)
             offset += 1
         }
-        return false
+        guard syntax == .esw else { return name.contains(".") }
+        let pieces = name.split(separator: ".", omittingEmptySubsequences: false)
+        guard pieces.count > 1, pieces.allSatisfy({ $0.first.map { $0.isLetter || $0 == "_" } ?? false }),
+              let next = peek(offset: offset) else { return false }
+        return next.isWhitespace || next == ">" || (!closing && next == "/")
     }
 
     private mutating func readQualifiedComponentName(tagLine: Int, tagColumn: Int) throws -> String {

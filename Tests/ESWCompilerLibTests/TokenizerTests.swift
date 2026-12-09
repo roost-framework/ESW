@@ -242,4 +242,59 @@ struct TokenizerTests {
         }
         #expect(closeCompName == "card")
     }
+
+    // MARK: - Angle brackets in text that only look like qualified components
+
+    @Test func emailInAngleBracketsIsText() throws {
+        let source = "Contact: John <John.Doe@example.com>"
+        #expect(try tokenize(source) == [.text(source, metadata: Metadata(file: "test.esw", line: 1, column: 1))])
+    }
+
+    /// A well-formed qualified name stays a component tag even after an identifier, so a bare generic
+    /// type is a loud error rather than a silent change to `word<UI.badge/>`.
+    @Test func genericTypeIsUnterminatedComponent() throws {
+        let tokens = try tokenize("let names: Array<Swift.String> = []")
+        #expect(throws: ESWComponentError.unterminatedComponent(file: "test.esw", line: 1, column: 17)) {
+            try ComponentResolver.resolve(tokens)
+        }
+    }
+
+    @Test func componentGluedToWordStillTokenizes() throws {
+        let tokens = try tokenize("word<UI.badge/>")
+        #expect(tokens == [
+            .text("word", metadata: Metadata(file: "test.esw", line: 1, column: 1)),
+            .componentTag(name: "UI.badge", attributes: [], selfClosing: true, metadata: Metadata(file: "test.esw", line: 1, column: 5)),
+        ])
+    }
+
+    @Test func closingTagLookalikeIsText() throws {
+        let source = "reply to </John.Doe@example.com> or </UI.x/>"
+        #expect(try tokenize(source) == [.text(source, metadata: Metadata(file: "test.esw", line: 1, column: 1))])
+    }
+
+    @Test func qualifiedComponentsStillTokenize() throws {
+        let source = "<UI.table people={people}>x</UI.table><UI.table /><UI.table/><UI.table\n  people={people}/>"
+            + "<UI.Forms.input /><.card>y</.card >"
+        let shapes = try tokenize(source).map { token -> String in
+            switch token {
+            case .componentTag(let name, let attributes, let selfClosing, _):
+                return "<\(name) \(attributes.map(\.key))\(selfClosing ? "/" : "")>"
+            case .componentClose(let name, _): return "</\(name)>"
+            case .text(let text, _): return text
+            default: return "?"
+            }
+        }
+        #expect(shapes == ["<UI.table [\"people\"]>", "x", "</UI.table>", "<UI.table []/>", "<UI.table []/>",
+                           "<UI.table [\"people\"]/>", "<UI.Forms.input []/>", "<card []>", "y", "</card>"])
+        var tokenizer = Tokenizer(source: "<UI.table people={people}>x</UI.table>", file: "t.esw")
+        guard case .componentTag(_, let attributes, _, _) = try tokenizer.tokenize()[0] else {
+            Issue.record("expected component tag"); return
+        }
+        #expect(attributes == [ComponentAttribute(key: "people", value: .expression("people"))])
+    }
+
+    @Test func malformedQualifiedNameInHESWStillDiagnosed() throws {
+        var tokenizer = Tokenizer(source: "<John.Doe@example.com>", file: "test.hesw", syntax: .hesw)
+        #expect(throws: ESWTokenizerError.malformedComponentTag(file: "test.hesw", line: 1, column: 1)) { try tokenizer.tokenize() }
+    }
 }
