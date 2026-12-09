@@ -48,3 +48,7 @@ specs/
 
 # VS Code
 .vscode/
+
+# Claude Code: agent worktrees and generated per-directory context
+.claude/worktrees/
+Sources/**/CLAUDE.md
