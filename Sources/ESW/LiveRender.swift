@@ -164,6 +164,12 @@ public struct ESWKeyedBuffer: Sendable {
         entries[identity] = row
     }
 
+    /// Appends a row identified by its position, as compiled for an unkeyed `:for` or an `:if`.
+    /// Removing a row shifts the identities of the rows after it; use `:key` for stable identities.
+    public mutating func append(_ body: (inout ESWLiveBuffer) -> Void) {
+        append(key: renders.count, body)
+    }
+
     /// The key's sorted-keys JSON encoding. `Int` keys skip the encoder; the result is identical.
     private static func identity<Key: Encodable>(_ key: Key) -> String? {
         if let int = key as? Int { return String(int) }

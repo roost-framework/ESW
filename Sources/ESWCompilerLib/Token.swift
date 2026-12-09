@@ -49,6 +49,10 @@ public enum Token: Equatable, Sendable {
     /// A keyed HTML comprehension; its body ends at `keyedClose`.
     case keyedOpen(loop: String, key: String, condition: String?, metadata: Metadata)
     case keyedClose(conditional: Bool, metadata: Metadata)
+    /// An unkeyed HTML `:for` and/or `:if`; its body ends at `directiveClose`.
+    /// String code emits plain `for`/`if`; live code gives it one nested dynamic slot.
+    case directiveOpen(loop: String?, condition: String?, metadata: Metadata)
+    case directiveClose(count: Int, metadata: Metadata)
     /// A `<.tag-name attr="val" attr2={expr} />` or `<.tag-name>...</.tag-name>` component tag.
     case componentTag(
         name: String,

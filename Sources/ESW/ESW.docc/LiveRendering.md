@@ -56,9 +56,20 @@ syntax and render ordinary HTML.
 
 Every Swift template expression runs on every render. The patch compares output
 strings; it does not track which state properties an expression reads.
-Branches and unkeyed variable-length loops may change the shape. A string-returning
-component is one opaque dynamic fragment, although its own slot bodies still
-render normally.
+
+In live templates, every `:if` and unkeyed `:for` on an element or component also
+occupies one stable dynamic slot, encoded as a keyed comprehension. An unkeyed row
+is identified by its emitted position and an `:if` by a single constant row, so
+toggling a branch or changing a list length patches only that slot, and a branch
+that stays rendered sends only its changed values. Removing a row from the middle
+of an unkeyed list shifts the later rows, which then resend their changed values;
+use `:key` when rows move. Inside these elements, `<% %>` code runs in a closure:
+`break`, `continue` and `return` cannot target code outside the element.
+
+Free-form `<% if ... { %>` and `<% for ... { %>` blocks are arbitrary Swift and stay
+flat, so a different branch or loop count changes the static shape and sends a full
+snapshot. Use `:if` and `:for` for stable shapes. A string-returning component is
+one opaque dynamic fragment, although its own slot bodies still render normally.
 
 Stable HTML `id` attributes help the browser preserve elements during DOM
 reconciliation. `:key` controls wire diffing separately and does not emit an HTML

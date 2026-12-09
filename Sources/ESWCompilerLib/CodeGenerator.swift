@@ -47,7 +47,7 @@ public struct CodeGenerator {
         let bufferName = generatedBufferName
         lines.append("{")
         lines.append("    var \(bufferName) = \(live ? "ESWLiveBuffer" : "ESWBuffer")()")
-        let emittedLocation = emitNodeBody(&lines, nodes: renderNodes, bufferName: bufferName)
+        let emittedLocation = emitNodeBody(&lines, nodes: renderNodes, bufferName: bufferName, live: live)
         if emitSourceLocations && emittedLocation {
             lines.append("    #sourceLocation()")
         }
@@ -117,7 +117,7 @@ public struct CodeGenerator {
     private func generateRenderBody(_ lines: inout [String]) {
         let bufferName = generatedBufferName
         lines.append("    var \(bufferName) = \(isLiveFile ? "ESWLiveBuffer" : "ESWBuffer")()")
-        let emittedLocation = emitNodeBody(&lines, nodes: renderNodes, bufferName: bufferName)
+        let emittedLocation = emitNodeBody(&lines, nodes: renderNodes, bufferName: bufferName, live: isLiveFile)
         if emitSourceLocations && emittedLocation {
             lines.append("#sourceLocation()")
         }
@@ -141,23 +141,23 @@ public struct CodeGenerator {
     }
 
     @discardableResult
-    private func emitNodeBody(_ lines: inout [String], nodes: [RenderNode], bufferName: String) -> Bool {
+    private func emitNodeBody(_ lines: inout [String], nodes: [RenderNode], bufferName: String, live: Bool = false) -> Bool {
         var emittedLocation = false
         for node in nodes {
             switch node {
             case .token(let token):
-                if emitTokenBody(&lines, token: token, bufferName: bufferName) { emittedLocation = true }
+                if emitTokenBody(&lines, token: token, bufferName: bufferName, live: live) { emittedLocation = true }
             case .component(let componentNode):
-                if emitComponentNode(&lines, node: componentNode, bufferName: bufferName) { emittedLocation = true }
+                if emitComponentNode(&lines, node: componentNode, bufferName: bufferName, live: live) { emittedLocation = true }
             }
         }
         return emittedLocation
     }
 
     @discardableResult
-    private func emitComponentNode(_ lines: inout [String], node: ComponentNode, bufferName: String) -> Bool {
+    private func emitComponentNode(_ lines: inout [String], node: ComponentNode, bufferName: String, live: Bool) -> Bool {
         let emittedLocation = emitSourceLocation(lines: &lines, node.metadata)
-        let directives = emitDirectives(&lines, attributes: node.attributes, bufferName: bufferName)
+        let directives = emitDirectives(&lines, attributes: node.attributes, bufferName: bufferName, live: live)
         let callee = componentCallee(node.name)
         let slots = Dictionary(grouping: node.namedSlots, by: \.name).sorted { $0.key < $1.key }
         if slots.isEmpty && node.defaultSlot.isEmpty {
@@ -240,7 +240,7 @@ public struct CodeGenerator {
     }
 
     @discardableResult
-    private func emitTokenBody(_ lines: inout [String], token: Token, bufferName: String) -> Bool {
+    private func emitTokenBody(_ lines: inout [String], token: Token, bufferName: String, live: Bool) -> Bool {
         var emittedLocation = false
         switch token {
         case .text(let s, let meta):
@@ -272,7 +272,27 @@ public struct CodeGenerator {
             if emitSourceLocation(lines: &lines, meta) { emittedLocation = true }
             emitKeyedOpening(&lines, loop: loop, key: key, condition: condition, bufferName: bufferName)
         case .keyedClose(let conditional, _):
-            lines.append(contentsOf: keyedClosing(conditional: conditional))
+            lines.append(contentsOf: keyedClosing(directives: conditional ? 2 : 1))
+        case .directiveOpen(let loop, let condition, let meta):
+            if live {
+                if emitSourceLocation(lines: &lines, meta) { emittedLocation = true }
+                emitKeyedOpening(&lines, loop: loop, key: nil, condition: condition, bufferName: bufferName)
+            } else {
+                for (keyword, expression) in [("for", loop), ("if", condition)] {
+                    guard let expression else { continue }
+                    if emitSourceLocation(lines: &lines, meta) { emittedLocation = true }
+                    lines.append("    \(keyword) \(expression) {")
+                }
+            }
+        case .directiveClose(let count, let meta):
+            if live {
+                lines.append(contentsOf: keyedClosing(directives: count))
+            } else {
+                for _ in 0..<count {
+                    if emitSourceLocation(lines: &lines, meta) { emittedLocation = true }
+                    lines.append("    }")
+                }
+            }
         case .code(let code, let meta):
             if emitSourceLocation(lines: &lines, meta) { emittedLocation = true }
             lines.append("    \(code)")
@@ -281,7 +301,7 @@ public struct CodeGenerator {
         case .componentTag(let name, let attributes, _, let meta):
             if emitSourceLocation(lines: &lines, meta) { emittedLocation = true }
             let callee = componentCallee(name)
-            let directives = emitDirectives(&lines, attributes: attributes, bufferName: bufferName)
+            let directives = emitDirectives(&lines, attributes: attributes, bufferName: bufferName, live: live)
             let argList = buildComponentArgList(attributes, callee: callee)
             lines.append("    \(bufferName).appendUnsafe(\(callee)(\(argList)))")
             lines.append(contentsOf: directives)
@@ -291,7 +311,9 @@ public struct CodeGenerator {
 
     // MARK: - Component helpers
 
-    private func emitDirectives(_ lines: inout [String], attributes: [ComponentAttribute], bufferName: String) -> [String] {
+    /// Live code wraps `:for`/`:if` in one comprehension slot, keyed by `:key` or by row position.
+    /// Slot entries build arrays rather than buffer output, so they always pass `live: false`.
+    private func emitDirectives(_ lines: inout [String], attributes: [ComponentAttribute], bufferName: String, live: Bool = false) -> [String] {
         func expression(_ key: String) -> String? {
             guard let attribute = attributes.first(where: { $0.key == key }),
                   case .expression(let value) = attribute.value else { return nil }
@@ -300,7 +322,12 @@ public struct CodeGenerator {
         if let key = expression(":key"), let loop = expression(":for") {
             let condition = expression(":if")
             emitKeyedOpening(&lines, loop: loop, key: key, condition: condition, bufferName: bufferName)
-            return keyedClosing(conditional: condition != nil)
+            return keyedClosing(directives: condition == nil ? 1 : 2)
+        }
+        let loop = expression(":for"), condition = expression(":if")
+        if live, loop != nil || condition != nil {
+            emitKeyedOpening(&lines, loop: loop, key: nil, condition: condition, bufferName: bufferName)
+            return keyedClosing(directives: (loop == nil ? 0 : 1) + (condition == nil ? 0 : 1))
         }
         var count = 0
         for (key, keyword) in [(":for", "for"), (":if", "if")] {
@@ -312,15 +339,16 @@ public struct CodeGenerator {
         return Array(repeating: "    }", count: count)
     }
 
-    private func emitKeyedOpening(_ lines: inout [String], loop: String, key: String, condition: String?, bufferName: String) {
+    /// Without a key, rows are identified by their emitted position; an `:if` alone yields zero or one row.
+    private func emitKeyedOpening(_ lines: inout [String], loop: String?, key: String?, condition: String?, bufferName: String) {
         lines.append("    \(bufferName).appendKeyed { \(keyedBufferName) in")
-        lines.append("    for \(loop) {")
+        if let loop { lines.append("    for \(loop) {") }
         if let condition { lines.append("    if \(condition) {") }
-        lines.append("    \(keyedBufferName).append(key: \(key)) { \(bufferName) in")
+        lines.append("    \(keyedBufferName).append\(key.map { "(key: \($0))" } ?? "") { \(bufferName) in")
     }
 
-    private func keyedClosing(conditional: Bool) -> [String] {
-        Array(repeating: "    }", count: conditional ? 4 : 3)
+    private func keyedClosing(directives: Int) -> [String] {
+        Array(repeating: "    }", count: directives + 2)
     }
 
     private func kebabToPascalCase(_ name: String) -> String {
@@ -378,7 +406,8 @@ public struct CodeGenerator {
                          .htmlAttributes(let value, _): fragments.append(value)
                     case .htmlAttribute(let name, let expression, _): fragments += [name, expression]
                     case .keyedOpen(let loop, let key, let condition, _): fragments += [loop, key, condition ?? ""]
-                    case .keyedClose: break
+                    case .directiveOpen(let loop, let condition, _): fragments += [loop ?? "", condition ?? ""]
+                    case .keyedClose, .directiveClose: break
                     case .componentTag(let name, let values, _, _), .slotOpen(let name, let values, _, _):
                         fragments.append(name)
                         attributes(values)

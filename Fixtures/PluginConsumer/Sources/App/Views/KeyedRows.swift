@@ -42,3 +42,38 @@ func keyedWireFixture() throws -> String {
     }
     return String(decoding: try JSONEncoder().encode(updates), as: UTF8.self)
 }
+
+struct NestedGroup {
+    let name: String
+    let items: [String]
+}
+
+@ESWTemplate("nested-rows.live.hesw")
+struct NestedRows {
+    let title: String
+    let showCount: Bool
+    let groups: [NestedGroup]
+}
+
+/// Unkeyed `:for` and `:if` occupy stable slots, so every update after the first is incremental.
+func nestedWireFixture() throws -> String {
+    let a = NestedGroup(name: "A", items: ["1", "2"]), b = NestedGroup(name: "B", items: [])
+    let c = NestedGroup(name: "C", items: ["3"])
+    let states: [(Bool, [NestedGroup])] = [
+        (false, [a, b]),
+        (true, [a, b]),
+        (true, [a, b, c]),
+        (true, [a, c]),
+        (true, [NestedGroup(name: "A", items: ["1", "<2>"]), c]),
+        (false, [NestedGroup(name: "A", items: []), c]),
+        (false, []),
+        (false, [a, b]),
+    ]
+    let renders = states.map { NestedRows(title: "Groups", showCount: $0.0, groups: $0.1).render() }
+    let updates = renders.enumerated().map { index, render in
+        KeyedWireUpdate(revision: index + 1, baseRevision: index == 0 ? nil : index,
+                        render: index == 0 ? render.snapshot : renders[index - 1].diff(to: render),
+                        expectedHTML: render.html)
+    }
+    return String(decoding: try JSONEncoder().encode(updates), as: UTF8.self)
+}

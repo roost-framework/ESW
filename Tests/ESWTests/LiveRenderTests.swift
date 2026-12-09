@@ -12,6 +12,17 @@ private enum KeyedUI {
     static func label(value: Int) -> String { "<b>\(value)</b>" }
 }
 
+/// True when `patch` sets exactly this order and these row patches.
+private func rows(_ patch: ESWKeyedPatch?, order: [String]?, _ entries: [String: ESWLivePatch] = [:]) -> Bool {
+    patch != nil && patch?.order == order && patch?.entries == entries
+}
+
+/// The changed values of an incremental patch with no nested comprehension changes.
+private func values(_ patch: ESWLivePatch?) -> [String: String]? {
+    guard let patch, patch.statics == nil, patch.keyed == nil else { return nil }
+    return patch.dynamics
+}
+
 @Suite("Live render snapshots")
 struct LiveRenderTests {
     @Test func keyIdentitiesMatchSortedKeysJSON() throws {
@@ -101,14 +112,101 @@ struct LiveRenderTests {
         #expect(labels.keyed["0"]?.order == ["1", "2"])
     }
 
-    @Test func aRowShapeChangeReplacesOnlyThatRow() throws {
+    @Test func aBranchInsideARowPatchesOnlyThatRowsSlot() throws {
         func page(_ values: [String]) -> ESWLiveRender {
             #live("<li :for={(id, value) in values.enumerated()} :key={id}><p :if={!value.isEmpty}>{value}</p></li>")
         }
         let patch = try #require(page(["One", "Two"]).diff(to: page(["", "Two"])).keyed?["0"])
         #expect(patch.order == nil)
         #expect(Set(patch.entries.keys) == ["0"])
-        #expect(patch.entries["0"]?.statics == ["<li></li>"])
+        #expect(patch.entries["0"]?.statics == nil)
+        #expect(rows(patch.entries["0"]?.keyed?["0"], order: []))
+    }
+
+    @Test func togglingAnIfPatchesOnlyItsSlot() throws {
+        func page(_ show: Bool, _ count: Int) -> ESWLiveRender {
+            #live("<h1>{count}</h1><p :if={show}>{count} items</p><footer>Static</footer>")
+        }
+        let hidden = page(false, 2), shown = page(true, 2)
+        #expect(hidden.statics == shown.statics)
+        let on = hidden.diff(to: shown)
+        #expect(on.statics == nil)
+        #expect(on.dynamics.isEmpty)
+        #expect(Set(try #require(on.keyed).keys) == ["1"])
+        #expect(on.keyed?["1"]?.order == ["0"])
+        #expect(on.keyed?["1"]?.entries["0"]?.statics == ["<p>", " items</p>"])
+        let off = shown.diff(to: hidden)
+        #expect(off.statics == nil)
+        #expect(off.dynamics.isEmpty)
+        #expect(off.keyed?.count == 1)
+        #expect(rows(off.keyed?["1"], order: []))
+        // Inside a branch that stays rendered, only the changed inner value is sent.
+        let inner = shown.diff(to: page(true, 3))
+        #expect(inner.dynamics == ["0": "3"])
+        #expect(inner.keyed?["1"]?.order == nil)
+        #expect(values(inner.keyed?["1"]?.entries["0"]) == ["0": "3"])
+        let show = true, count = 2
+        #expect(shown.html == #hesw("<h1>{count}</h1><p :if={show}>{count} items</p><footer>Static</footer>"))
+        #expect(shown.html == "<h1>2</h1><p>2 items</p><footer>Static</footer>")
+        #expect(hidden.html == "<h1>2</h1><footer>Static</footer>")
+    }
+
+    @Test func unkeyedRowsAreIdentifiedByPosition() throws {
+        func page(_ items: [String]) -> ESWLiveRender { #live("<ul><li :for={item in items}>{item}</li></ul>") }
+        let two = page(["<A>", "B"])
+        let appended = two.diff(to: page(["<A>", "B", "C"]))
+        #expect(appended.statics == nil)
+        #expect(appended.dynamics.isEmpty)
+        #expect(appended.keyed?["0"]?.order == ["0", "1", "2"])
+        #expect(Set(try #require(appended.keyed?["0"]).entries.keys) == ["2"])
+        let removedLast = page(["<A>", "B", "C"]).diff(to: two)
+        #expect(rows(removedLast.keyed?["0"], order: ["0", "1"]))
+        // Removing a middle row shifts later rows; they resend changed values, never statics.
+        let removedMiddle = try #require(page(["<A>", "B", "C"]).diff(to: page(["<A>", "C"])).keyed?["0"])
+        #expect(removedMiddle.order == ["0", "1"])
+        #expect(Set(removedMiddle.entries.keys) == ["1"])
+        #expect(values(removedMiddle.entries["1"]) == ["0": "C"])
+        #expect(page([]).diff(to: two).statics == nil)
+        let items = ["<A>", "B"]
+        #expect(two.html == #hesw("<ul><li :for={item in items}>{item}</li></ul>"))
+    }
+
+    @Test func nestedDirectivesKeepStableShapes() throws {
+        struct Group { let name: String; let items: [Int] }
+        func page(_ open: Bool, _ groups: [Group]) -> ESWLiveRender {
+            #live("<main :if={open}><section :for={group in groups}><h2>{group.name}</h2><p :if={group.items.count > 1}>{group.items.count}</p><i :for={item in group.items}>{item}</i></section></main>")
+        }
+        let before = page(true, [Group(name: "A", items: [1]), Group(name: "B", items: [1, 2])])
+        let after = page(true, [Group(name: "A", items: [1, 2]), Group(name: "B", items: [1, 2])])
+        let patch = before.diff(to: after)
+        #expect(patch.statics == nil && patch.dynamics.isEmpty)
+        let main = try #require(patch.keyed?["0"]?.entries["0"])
+        let sections = try #require(main.keyed?["0"])
+        #expect(sections.order == nil)
+        #expect(Set(sections.entries.keys) == ["0"])
+        let first = try #require(sections.entries["0"])
+        #expect(first.statics == nil && first.dynamics.isEmpty)
+        #expect(first.keyed?["1"]?.order == ["0"])
+        #expect(rows(first.keyed?["2"], order: ["0", "1"], ["1": ESWLiveRender(statics: ["<i>", "</i>"], dynamics: ["2"]).snapshot]))
+        let open = true
+        let groups = [Group(name: "A", items: [1, 2]), Group(name: "B", items: [1, 2])]
+        #expect(after.html == #hesw("<main :if={open}><section :for={group in groups}><h2>{group.name}</h2><p :if={group.items.count > 1}>{group.items.count}</p><i :for={item in group.items}>{item}</i></section></main>"))
+        #expect(rows(before.diff(to: page(false, [])).keyed?["0"], order: []))
+    }
+
+    @Test func componentDirectivesAndBindingsUseNestedSlots() throws {
+        func page(_ title: String?, _ items: [Int]) -> ESWLiveRender {
+            #live("<.live-card :if={let title} title={title} :let={label}><b>{label}</b></.live-card><KeyedUI.label :for={item in items} value={item} />")
+        }
+        let first = page(nil, [1])
+        let next = page("<T>", [1, 2])
+        let patch = first.diff(to: next)
+        #expect(patch.statics == nil && patch.dynamics.isEmpty)
+        #expect(patch.keyed?["0"]?.order == ["0"])
+        #expect(rows(patch.keyed?["1"], order: ["0", "1"], ["1": ESWLiveRender(statics: ["", ""], dynamics: ["<b>2</b>"]).snapshot]))
+        let title: String? = "<T>", items = [1, 2]
+        #expect(next.html == #hesw("<.live-card :if={let title} title={title} :let={label}><b>{label}</b></.live-card><KeyedUI.label :for={item in items} value={item} />"))
+        #expect(next.html == "<article><b>&lt;T&gt;</b></article><b>1</b><b>2</b>")
     }
 
     @Test func invalidKeysFallBackWithoutDroppingRowsAndCanRecover() {
@@ -158,8 +256,8 @@ struct LiveRenderTests {
         #expect(first.diff(to: first).dynamics.isEmpty)
     }
 
-    @Test func changingStaticShapeProducesAReset() {
-        func page(_ items: [String]) -> ESWLiveRender { #live("<ul><li :for={item in items}>{item}</li></ul>") }
+    @Test func freeFormControlFlowStaysFlatAndResets() {
+        func page(_ items: [String]) -> ESWLiveRender { #live("<ul><% for item in items { %><li>{item}</li><% } %></ul>") }
         let next = page(["<A>", "B"])
         #expect(page([]).diff(to: next).statics == next.statics)
         #expect(next.html == "<ul><li>&lt;A&gt;</li><li>B</li></ul>")

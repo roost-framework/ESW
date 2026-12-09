@@ -51,6 +51,27 @@ for (const update of updates.slice(1)) {
 }
 console.log("PASS: Swift / JS wire agreement, insert, reorder, edit, delete, empty, fallback/recovery, malformed patches, legacy reset");
 
+const nestedWire = output.split("\n").find(line => line.startsWith("NESTED_WIRE:"));
+assert(nestedWire, "Swift fixture must produce nested :if / unkeyed :for patches");
+const nestedUpdates = JSON.parse(nestedWire.slice("NESTED_WIRE:".length));
+let nestedCache;
+for (const update of nestedUpdates) {
+  nestedCache = applyRenderPatch(nestedCache, update.render);
+  assert.equal(renderHTML(nestedCache), update.expectedHTML, `Nested Swift / JS agreement at revision ${update.revision}`);
+  if (update.revision > 1) assert.equal(update.render.statics, undefined, `Revision ${update.revision} must be incremental`);
+}
+const [, toggled, appended, removedMiddle, edited] = nestedUpdates.map(update => update.render);
+assert.deepEqual(toggled.dynamics, {});
+assert.deepEqual(Object.keys(toggled.keyed), ["1"]);
+assert.deepEqual(toggled.keyed["1"].order, ["0"]);
+assert.deepEqual(appended.keyed["2"].order, ["0", "1", "2"]);
+assert.deepEqual(Object.keys(appended.keyed["2"].entries), ["2"]);
+assert.deepEqual(removedMiddle.keyed["2"].order, ["0", "1"]);
+assert.deepEqual(Object.keys(removedMiddle.keyed["2"].entries), ["1"]);
+assert.equal(removedMiddle.keyed["2"].entries["1"].statics, undefined);
+assert.deepEqual(edited.keyed["2"].entries, { "0": { dynamics: {}, keyed: { "2": { entries: { "1": { dynamics: { "0": "&lt;2&gt;" } } } } } } });
+console.log("PASS: nested :if / unkeyed :for slots, toggle, append, middle removal, inner edit, clear, restore");
+
 const assets = new Map(["esw-live.js", "live-render.js", "idiomorph.js"].map(name => [
   `/_live/assets/${name}`, readFileSync(new URL(`../Sources/ESWLive/Resources/${name}`, import.meta.url)),
 ]));

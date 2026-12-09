@@ -37,6 +37,16 @@ func liveTable(_ rows: [Row]) -> ESWLiveRender {
     """)
 }
 
+func liveUnkeyedTable(_ rows: [Row]) -> ESWLiveRender {
+    #live("""
+    <table>
+      <tr :for={row in rows}>
+        <td>{row.id}</td><td title={row.email}>{row.name}</td><td>{row.note}</td>
+      </tr>
+    </table>
+    """)
+}
+
 // Lower bound: the same markup without escaping or template machinery.
 func unescaped(_ rows: [Row]) -> String {
     var html = "<table>"
@@ -72,3 +82,6 @@ edited[500] = Row(id: 500, name: "Changed", email: "changed@example.com", note: 
 let current = liveTable(rows)
 measure("Live table, 1,000 keyed rows") { liveTable(rows).dynamics.count }
 measure("Live render + diff, one row changed") { current.diff(to: liveTable(edited)).keyed?.count ?? 0 }
+let currentUnkeyed = liveUnkeyedTable(rows)
+measure("Live table, 1,000 unkeyed rows") { liveUnkeyedTable(rows).dynamics.count }
+measure("Live render + diff, unkeyed, one row changed") { currentUnkeyed.diff(to: liveUnkeyedTable(edited)).dynamics.count }

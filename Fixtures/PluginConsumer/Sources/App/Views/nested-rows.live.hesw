@@ -1,0 +1,1 @@
+<section id="nested"><h1>{title}</h1><p :if={showCount} id="count">{groups.count} groups</p><div :for={group in groups} class="group"><h2>{group.name}</h2><em :if={group.items.isEmpty}>Empty</em><i :for={item in group.items}>{item}</i></div></section>

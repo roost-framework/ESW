@@ -100,3 +100,30 @@ struct HTMLCompilerTests {
         #expect(generated.contains(#"file: "a\"b\\c.esw""#))
     }
 }
+
+@Suite("HTML directives in live templates")
+struct LiveDirectiveCompilerTests {
+    static let source = #"<p :if={show}>{n}</p><li :for={item in items} :if={!item.isEmpty}>{item}</li><.card :for={item in items} title={item} /><.table><:col :for={c in cols}>{c}</:col></.table>"#
+
+    @Test func stringModeKeepsPlainControlFlow() throws {
+        let output = try compileExpression(source: Self.source, syntax: .hesw)
+        #expect(!output.contains("appendKeyed"))
+        #expect(output.contains("    if show {\n    _buf.append(#\"<p>\"#)"))
+        #expect(output.contains("    for item in items {\n    if !item.isEmpty {\n    _buf.append(#\"<li>\"#)"))
+        #expect(output.contains("    for item in items {\n    _buf.appendUnsafe(Card.render(title: item))\n    }"))
+    }
+
+    @Test func liveModeGivesEachDirectiveOneNestedSlot() throws {
+        let output = try compileExpression(source: Self.source, syntax: .hesw, live: true)
+        #expect(output.contains("_buf.appendKeyed { __esw_rows in\n    if show {\n    __esw_rows.append { _buf in"))
+        #expect(output.contains("_buf.appendKeyed { __esw_rows in\n    for item in items {\n    if !item.isEmpty {\n    __esw_rows.append { _buf in"))
+        #expect(output.contains("_buf.appendKeyed { __esw_rows in\n    for item in items {\n    __esw_rows.append { _buf in\n    _buf.appendUnsafe(Card.render(title: item))"))
+        // Slot entries build arrays inside a string slot closure; they stay plain.
+        #expect(output.contains("    for c in cols {\n            ESWSlot("))
+    }
+
+    @Test func liveFilesUseNestedSlots() throws {
+        let output = try compile(source: "<%! var show: Bool %><p :if={show}>On</p>", filename: "page.live.hesw", sourceFile: "page.live.hesw")
+        #expect(output.contains("__esw_rows.append { _buf in"))
+    }
+}

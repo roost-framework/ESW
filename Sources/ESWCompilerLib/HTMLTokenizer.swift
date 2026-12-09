@@ -223,9 +223,8 @@ extension Tokenizer {
         if let identity {
             guard let loop else { throw htmlDiagnostic(":key requires :for on the same element", at: metadata) }
             opening.append(.keyedOpen(loop: loop, key: identity, condition: condition, metadata: metadata))
-        } else {
-            if let loop { opening.append(.code("+for \(loop) {", metadata: metadata)) }
-            if let condition { opening.append(.code("+if \(condition) {", metadata: metadata)) }
+        } else if loop != nil || condition != nil {
+            opening.append(.directiveOpen(loop: loop, condition: condition, metadata: metadata))
         }
         let directives = (loop == nil ? 0 : 1) + (condition == nil ? 0 : 1)
         // Top-level elements, including those passed into component slots, receive the scope attribute.
@@ -262,6 +261,6 @@ extension Tokenizer {
 
     private func closingDirectives(_ count: Int, keyed: Bool, metadata: Metadata) -> [Token] {
         if keyed { return [.keyedClose(conditional: count == 2, metadata: metadata)] }
-        return (0..<count).map { _ in .code("+}", metadata: metadata) }
+        return count == 0 ? [] : [.directiveClose(count: count, metadata: metadata)]
     }
 }

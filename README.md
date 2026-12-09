@@ -84,7 +84,7 @@ protocols are not interchangeable with Phoenix.
 | Browser transport | SSE updates and POST events; its own protocol |
 | Click, submit, change and debounce bindings | Implemented basic bindings |
 | Focus, selection, dirty-input preservation, reconnect and event retries | Implemented |
-| Incremental rendering | Changed dynamic values and keyed row patches; every Swift expression still evaluates |
+| Incremental rendering | Changed dynamic values and nested row patches; `:if` and `:for` keep stable slots; every Swift expression still evaluates |
 | Assign dependency tracking and general component render trees | Missing; string-returning components remain opaque fragments |
 | Nested stateful live components, streams and live navigation | Missing |
 | Integrated live uploads, Phoenix-style JS hooks/commands and managed async assignments | Missing |
@@ -257,7 +257,11 @@ Use `:key` to keep list updates small in `#live` and `.live.hesw` templates:
 ```
 
 Prepending sends the new row, reordering sends the new key order, and editing a
-row sends its changed dynamic values. Nested keyed lists retain their own scopes.
+row sends its changed dynamic values. Without `:key`, live templates identify
+rows by position: appending or removing rows still patches only the list, but
+removing a middle row makes the later rows resend their changed values. Each
+`:if` also keeps one stable slot, so toggling it never resends the whole view.
+Free-form `<% if %>` / `<% for %>` blocks stay flat and change the static shape. Nested keyed lists retain their own scopes.
 Keys must be stable and have unique JSON encodings within their list; Swift
 `Encodable` values such as strings, integers and UUIDs work. Duplicate or
 unencodable keys fall back to a complete HTML fragment without dropping rows.

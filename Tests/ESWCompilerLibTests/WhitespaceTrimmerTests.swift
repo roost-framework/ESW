@@ -24,6 +24,8 @@ private enum TokenKind: Equatable {
     case htmlAttributes(String)
     case keyedOpen(String, String, String?)
     case keyedClose(Bool)
+    case directiveOpen(String?, String?)
+    case directiveClose(Int)
 }
 
 private func kinds(_ tokens: [Token]) -> [TokenKind] {
@@ -43,6 +45,8 @@ private func kinds(_ tokens: [Token]) -> [TokenKind] {
         case .htmlAttributes(let expression, _): .htmlAttributes(expression)
         case .keyedOpen(let loop, let key, let condition, _): .keyedOpen(loop, key, condition)
         case .keyedClose(let conditional, _): .keyedClose(conditional)
+        case .directiveOpen(let loop, let condition, _): .directiveOpen(loop, condition)
+        case .directiveClose(let count, _): .directiveClose(count)
         }
     }
 }

@@ -132,4 +132,5 @@ assert(renderNotice().hasPrefix("<aside class=\"info\"><b>Saved</b><span class=\
 print("All ESW, HESW, macro, namespaced template, typed view, typed slot, and scoped style fixture assertions passed.")
 if CommandLine.arguments.dropFirst().first == "--keyed-wire" {
     print("KEYED_WIRE:" + (try keyedWireFixture()))
+    print("NESTED_WIRE:" + (try nestedWireFixture()))
 }
