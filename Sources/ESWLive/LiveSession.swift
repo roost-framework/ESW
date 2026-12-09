@@ -18,6 +18,11 @@ public actor LiveSession<View: Interactive> {
     private var subscribers: [UUID: AsyncStream<LiveUpdate>.Continuation] = [:]
     private let queueLimit: Int
     private let streamLimit: Int
+    // Idle expiry, enabled by ``LiveHost``: subscriptions in progress and the timer.
+    private var attaching = 0
+    private var idleGrace: Duration?
+    private var idleTimer: (token: UUID, task: Task<Void, Never>)?
+    private var onIdleExpiry: (@Sendable () -> Void)?
 
     /// Mounts and renders a disconnected instance.
     /// - Parameters:
@@ -65,6 +70,9 @@ public actor LiveSession<View: Interactive> {
     /// Reconnection always starts with a full snapshot. Slow consumers are
     /// disconnected when their bounded queue fills, then reconnect to resync.
     public func subscribe() async throws -> AsyncStream<LiveUpdate> {
+        attaching += 1
+        scheduleIdleExpiry()
+        defer { attaching -= 1; scheduleIdleExpiry() }
         _ = try await connect()
         guard !closed else { throw LiveError.closed }
         // A live instance belongs to one page; replace any obsolete connection.
@@ -82,6 +90,7 @@ public actor LiveSession<View: Interactive> {
     /// Cancellation is cooperative and cannot roll back external side effects.
     public func close() {
         closed = true
+        scheduleIdleExpiry()
         for job in jobs.values { job.cancel() }
         for continuation in subscribers.values { continuation.finish() }
         subscribers.removeAll()
@@ -185,7 +194,47 @@ public actor LiveSession<View: Interactive> {
             }
         }
         for id in ended { subscribers.removeValue(forKey: id) }
+        if !ended.isEmpty { scheduleIdleExpiry() }
     }
 
-    private func unsubscribe(_ id: UUID) { subscribers.removeValue(forKey: id) }
+    private func unsubscribe(_ id: UUID) {
+        subscribers.removeValue(forKey: id)
+        scheduleIdleExpiry()
+    }
+
+    /// Closes the session after `grace` without a subscriber, then calls `onExpire`.
+    /// Any subscription, including one still connecting, cancels the timer.
+    func expireWhenIdle(after grace: Duration, _ onExpire: @escaping @Sendable () -> Void) {
+        idleGrace = grace
+        onIdleExpiry = onExpire
+        scheduleIdleExpiry()
+    }
+
+    /// Closes the session unless a subscriber is open or connecting.
+    /// - Returns: Whether the session is closed.
+    func closeIfIdle() -> Bool {
+        if !closed, subscribers.isEmpty, attaching == 0 { close() }
+        return closed
+    }
+
+    private func scheduleIdleExpiry() {
+        guard let idleGrace, !closed, subscribers.isEmpty, attaching == 0 else {
+            idleTimer?.task.cancel()
+            idleTimer = nil
+            return
+        }
+        guard idleTimer == nil else { return }
+        let token = UUID()
+        idleTimer = (token, Task { [weak self] in
+            do { try await Task.sleep(for: idleGrace) } catch { return }
+            await self?.idleTimerFired(token)
+        })
+    }
+
+    private func idleTimerFired(_ token: UUID) {
+        // A timer cancelled after its sleep ended must not close a newer idle period.
+        guard idleTimer?.token == token else { return }
+        idleTimer = nil
+        if closeIfIdle() { onIdleExpiry?() }
+    }
 }

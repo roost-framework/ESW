@@ -1,10 +1,12 @@
 import Foundation
 
 /// Owns live instances for one route. IDs are opaque and bound to a trusted
-/// owner supplied by the HTTP adapter. Instances expire after a fixed lifetime.
+/// owner supplied by the HTTP adapter. Instances expire after a fixed lifetime,
+/// or sooner once they have had no subscriber for the idle timeout.
 public actor LiveHost<View: Interactive> {
     private struct Entry: Sendable {
         let owner: String
+        let sequence: Int
         let session: LiveSession<View>
         let expiry: Task<Void, Never>
     }
@@ -15,7 +17,10 @@ public actor LiveHost<View: Interactive> {
     private let view: View
     private let capacity: Int
     private let lifetime: Duration
+    private let idleTimeout: Duration
+    private let ownerCapacity: Int
     private var entries: [String: Entry] = [:]
+    private var mounted = 0
     private var pendingMounts: [UUID: PendingMount] = [:]
     private var closed = false
 
@@ -24,11 +29,20 @@ public actor LiveHost<View: Interactive> {
     ///   - view: A reusable view definition; each mount gets separate state.
     ///   - capacity: Maximum live instances, including pending mounts. Must be positive.
     ///   - lifetime: Fixed lifetime after mount, not extended by activity. Must be positive.
-    public init(_ view: View, capacity: Int = 1_000, lifetime: Duration = .seconds(3_600)) {
-        precondition(capacity > 0 && lifetime > .zero)
+    ///   - idleTimeout: How long an instance may go without a subscriber, whether it
+    ///     never connected or its stream ended, before it is closed. A subscription
+    ///     within this period keeps the instance and its state. Must be positive.
+    ///   - ownerCapacity: Maximum instances per owner, including pending mounts. At the
+    ///     limit, a mount closes that owner's oldest instance without a subscriber, or
+    ///     throws ``LiveError/capacity`` if every one is connected. Must be positive.
+    public init(_ view: View, capacity: Int = 1_000, lifetime: Duration = .seconds(3_600),
+                idleTimeout: Duration = .seconds(30), ownerCapacity: Int = 16) {
+        precondition(capacity > 0 && lifetime > .zero && idleTimeout > .zero && ownerCapacity > 0)
         self.view = view
         self.capacity = capacity
         self.lifetime = lifetime
+        self.idleTimeout = idleTimeout
+        self.ownerCapacity = ownerCapacity
     }
 
     deinit { for entry in entries.values { entry.expiry.cancel() } }
@@ -42,6 +56,11 @@ public actor LiveHost<View: Interactive> {
     public func mount(owner: String, context: LiveContext = .init()) async throws -> LiveMount {
         guard !closed else { throw LiveError.closed }
         guard !owner.isEmpty else { throw LiveError.unauthorized }
+        while entries.values.count(where: { $0.owner == owner })
+                + pendingMounts.values.count(where: { $0.owner == owner }) >= ownerCapacity {
+            guard await evictIdle(owner: owner) else { throw LiveError.capacity }
+        }
+        guard !closed else { throw LiveError.closed }
         guard entries.count + pendingMounts.count < capacity else { throw LiveError.capacity }
         let reservation = UUID()
         pendingMounts[reservation] = PendingMount(owner: owner)
@@ -59,7 +78,10 @@ public actor LiveHost<View: Interactive> {
             do { try await Task.sleep(for: lifetime) } catch { return }
             await self?.expire(id)
         }
-        entries[id] = Entry(owner: owner, session: session, expiry: expiry)
+        mounted += 1
+        entries[id] = Entry(owner: owner, sequence: mounted, session: session, expiry: expiry)
+        // A no-op if invalidation or shutdown closes the session during this call.
+        await session.expireWhenIdle(after: idleTimeout) { [weak self] in Task { await self?.expire(id) } }
         return LiveMount(id: id, render: render)
     }
 
@@ -120,6 +142,16 @@ public actor LiveHost<View: Interactive> {
         guard let entry = entries[id] else { throw LiveError.notFound }
         guard entry.owner == owner else { throw LiveError.unauthorized }
         return entry.session
+    }
+
+    /// Closes the owner's oldest instance without a subscriber, if there is one.
+    private func evictIdle(owner: String) async -> Bool {
+        let candidates = entries.filter { $0.value.owner == owner }.sorted { $0.value.sequence < $1.value.sequence }
+        for (id, entry) in candidates where await entry.session.closeIfIdle() {
+            await expire(id)
+            return true
+        }
+        return false
     }
 
     private func expire(_ id: String) async {

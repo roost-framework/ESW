@@ -41,6 +41,16 @@ private struct SuspendedView: Interactive {
     func render(_ state: Int) -> ESWLiveRender { #live("<p>{state}</p>") }
 }
 
+/// Polls until `condition` holds or five seconds pass, so timing tests do not race the clock.
+private func eventually(_ condition: () async -> Bool) async throws -> Bool {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while ContinuousClock.now < deadline {
+        if await condition() { return true }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    return await condition()
+}
+
 @Suite("Live session lifecycle")
 struct LiveSessionTests {
     @Test func failedHandlersAreNotRepeatedOnRetryOrAfterEviction() async throws {
@@ -207,5 +217,55 @@ struct LiveSessionTests {
         try await host.remove(mount.id, owner: "alice")
         #expect(await host.count == 0)
         await #expect(throws: LiveError.notFound) { try await host.subscribe(mount.id, owner: "alice") }
+    }
+
+    @Test func neverConnectedInstanceExpiresWhenIdle() async throws {
+        let host = LiveHost(Counter(), idleTimeout: .milliseconds(50))
+        let mount = try await host.mount(owner: "alice")
+        #expect(try await eventually { await host.count == 0 })
+        await #expect(throws: LiveError.notFound) { try await host.subscribe(mount.id, owner: "alice") }
+    }
+
+    @Test func endedStreamExpiresAfterGracePeriod() async throws {
+        let host = LiveHost(Counter(), idleTimeout: .milliseconds(50))
+        let mount = try await host.mount(owner: "alice")
+        do {
+            var stream = try await host.subscribe(mount.id, owner: "alice").makeAsyncIterator()
+            _ = await stream.next()
+        }
+        #expect(try await eventually { await host.count == 0 })
+    }
+
+    @Test func reconnectWithinGracePeriodKeepsState() async throws {
+        let host = LiveHost(Counter(), idleTimeout: .milliseconds(500))
+        let mount = try await host.mount(owner: "alice")
+        do {
+            var stream = try await host.subscribe(mount.id, owner: "alice").makeAsyncIterator()
+            _ = await stream.next()
+            _ = try await host.send(mount.id, event: .init(name: "increment"))
+        }
+        var stream = try await host.subscribe(mount.id, owner: "alice").makeAsyncIterator()
+        #expect(await stream.next()?.render.dynamics == ["0": "2"])
+        try await Task.sleep(for: .milliseconds(1_500))
+        #expect(await host.count == 1)
+        #expect(try await host.send(mount.id, event: .init(name: "increment")).revision == 3)
+        await host.shutdown()
+    }
+
+    @Test func ownerBoundEvictsOldestIdleInstanceThenRejects() async throws {
+        let host = LiveHost(Counter(), idleTimeout: .seconds(60), ownerCapacity: 2)
+        let other = try await host.mount(owner: "bob")
+        let first = try await host.mount(owner: "alice")
+        let second = try await host.mount(owner: "alice")
+        let connected = try await host.subscribe(second.id, owner: "alice")
+        let third = try await host.mount(owner: "alice")
+        await #expect(throws: LiveError.notFound) { try await host.subscribe(first.id, owner: "alice") }
+        let alsoConnected = try await host.subscribe(third.id, owner: "alice")
+        await #expect(throws: LiveError.capacity) { try await host.mount(owner: "alice") }
+        #expect(await host.count == 3)
+        _ = try await host.subscribe(other.id, owner: "bob")
+        _ = try await host.mount(owner: "bob")
+        withExtendedLifetime((connected, alsoConnected)) {}
+        await host.shutdown()
     }
 }

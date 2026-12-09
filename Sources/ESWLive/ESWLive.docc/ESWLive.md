@@ -7,7 +7,8 @@ Own live view state on the server, serialize events, and publish render updates.
 An ``Interactive`` view defines how to mount state, handle an event, and render HTML.
 ``LiveSession`` owns one instance's state and serializes complete asynchronous
 operations. ``LiveHost`` manages instances for a route, binding them to trusted
-owner tokens and expiring them after a fixed lifetime.
+owner tokens, bounding them per owner, and expiring them after a fixed lifetime
+or once they have gone without a subscriber for an idle timeout.
 
 This library re-exports `ESW`, including `#live` and `ESWLiveRender`. It does not
 install HTTP routes. An adapter supplies initial HTML, browser assets, event POSTs,

@@ -76,7 +76,9 @@ has succeeded; a shut-down host cannot accept new mounts.
 | Resource | Default |
 | --- | --- |
 | Host instances, including pending mounts | 1,000; configurable on `LiveHost`. |
+| Instances per owner, including pending mounts | 16; configurable on `LiveHost`. At the limit, the owner's oldest instance without a subscriber is closed; if all are connected, the mount throws `LiveError.capacity`. |
 | Instance lifetime | One hour from completed mount; configurable and not extended by activity. |
+| Idle timeout | 30 seconds without a subscriber, whether never connected or after the stream ended; configurable on `LiveHost`. A subscription within it keeps the instance. |
 | Pending session operations, including the running one | 32; configurable on `LiveSession`. |
 | Buffered stream updates | 16; configurable on `LiveSession`. |
 | Remembered event outcomes | 128. |
@@ -85,7 +87,9 @@ has succeeded; a shut-down host cannot accept new mounts.
 | Field-key length | 256 UTF-8 bytes. |
 | Aggregate field keys and values | 65,536 UTF-8 bytes. |
 
-All state, streams, and retry history are process-local. Expiry closes the
+An instance whose page never connects, or whose stream ends without a reconnect,
+closes after the idle timeout, so abandoned page loads do not hold host capacity
+for the full lifetime. All state, streams, and retry history are process-local. Expiry closes the
 instance; a browser reload creates a new one. There is no cross-node registry,
 restart persistence, nested stateful live components, or managed lifecycle for
 tasks created by application code.

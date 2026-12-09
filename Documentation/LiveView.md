@@ -132,7 +132,9 @@ SSE sends UTF-8 JSON events and 15-second comment heartbeats. Writers await sock
 | Resource | Default |
 | --- | --- |
 | Instances per host, including pending mounts | 1000; configurable |
+| Instances per owner, including pending mounts | 16; configurable; a mount at the limit closes the owner's oldest instance without a subscriber, or is rejected if all are connected |
 | Instance lifetime | One hour from mount; configurable, not extended by activity |
+| Idle timeout without a subscriber | 30 seconds; configurable |
 | Pending session operations | 32; configurable on `LiveSession` |
 | Session update queue / HTTP forwarding queue | 16 entries each |
 | Browser event queue | 64 events |
@@ -140,6 +142,8 @@ SSE sends UTF-8 JSON events and 15-second comment heartbeats. Writers await sock
 | POST body / aggregate event values | 64 KiB |
 | Event ID / event name | 128 UTF-8 bytes each |
 | Field names / values per field | 128 each; keys at most 256 UTF-8 bytes |
+
+Every page render mounts an instance, so instances whose page never connects (crawlers, reloads, closed tabs) would otherwise hold capacity for the full lifetime. An instance with no subscriber, because it never connected or its stream ended, closes after the idle timeout. A subscription within that period cancels the timer, so an ordinary reconnect keeps its state; the default leaves room for EventSource's few-second reconnect and the client's 5-second maximum resync delay. The per-owner bound stops one owner from filling the host; other owners are unaffected. The lifetime still applies to connected instances.
 
 Expired or invalidated instances close streams and cancel pending work before it can commit further state. Swift cancellation is cooperative: application I/O and user-created background tasks still need their own cancellation/resource management. The runtime cannot roll back external side effects.
 
@@ -163,7 +167,7 @@ The independent `test:keyed` suite compiles the Swift build-plugin fixture and a
 
 The browser harness uses installed Google Chrome on macOS, or Playwright Chromium otherwise (`cd BrowserTests && npx playwright install chromium`). It starts its own loopback server on a free port and shuts it down. The screenshot is written to `BrowserTests/artifacts/live-demo.png`.
 
-Coverage includes compiled live templates and typed slots, escaping, dynamic/shape changes, concurrent suspended handlers, successful/failed retry deduplication, cache eviction, queue capacity, cancellation, owner isolation, CSRF, payload validation, invalidation during suspended mount, expiry, and reconnect. Real browser checks cover SSR, clicks, forms, submitters, repeated fields, focus/selection, keyed rows, dirty text/checkbox/select/textarea values, reset, ignored DOM, offline recovery, lost/truncated acknowledgements, no-op/error completion, and revision gaps. In-process Peregrine tests check route/security behavior; writer-based SSE is validated over real HTTP in the browser harness.
+Coverage includes compiled live templates and typed slots, escaping, dynamic/shape changes, concurrent suspended handlers, successful/failed retry deduplication, cache eviction, queue capacity, cancellation, owner isolation, CSRF, payload validation, invalidation during suspended mount, lifetime and idle expiry, per-owner eviction, and reconnect. Real browser checks cover SSR, clicks, forms, submitters, repeated fields, focus/selection, keyed rows, dirty text/checkbox/select/textarea values, reset, ignored DOM, offline recovery, lost/truncated acknowledgements, no-op/error completion, and revision gaps. In-process Peregrine tests check route/security behavior; writer-based SSE is validated over real HTTP in the browser harness.
 
 ## Boundaries
 
