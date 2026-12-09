@@ -36,9 +36,12 @@ public struct ESWTemplateError: Error, Sendable, CustomStringConvertible {
 /// - Parameters:
 ///   - templates: Loaded templates and optional typed-view metadata.
 ///   - emitSourceLocations: Whether to map generated code to original template paths.
+///   - components: Component signatures from the target's Swift sources, used to list
+///     component arguments in declaration order. Unknown components keep template order.
 /// - Returns: One string containing the generated Swift declarations.
 /// - Throws: A naming collision or a diagnostic from an individual template.
-public func compileTemplates(_ templates: [TemplateSource], emitSourceLocations: Bool = true) throws -> String {
+public func compileTemplates(_ templates: [TemplateSource], emitSourceLocations: Bool = true,
+                             components: ComponentSignatures = .init()) throws -> String {
     let sorted = templates.sorted { $0.name < $1.name }
     var names: [String: String] = [:]
     for template in sorted {
@@ -56,7 +59,8 @@ public func compileTemplates(_ templates: [TemplateSource], emitSourceLocations:
     var styles: [String] = []
     let renderers = try sorted.map { template in
         let (swift, css) = try compileWithStyles(source: template.source, filename: template.name, sourceFile: template.sourceFile,
-                                                 emitSourceLocations: emitSourceLocations, view: template.view)
+                                                 emitSourceLocations: emitSourceLocations, view: template.view,
+                                                 components: components)
         if !css.isEmpty {
             let name = template.name.replacing("*/", with: "* /")
             styles.append("/* \(name) */\n@scope ([data-esw=\"\(Naming.scopeID(for: template.name))\"]) to ([data-esw]) {\n\(css.joined(separator: "\n"))\n}")

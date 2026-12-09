@@ -11,9 +11,11 @@ public struct CodeGenerator {
     private let generatedBufferName: String
     private let slotValueName: String
     private let keyedBufferName: String
+    private let components: ComponentSignatures
 
     /// Creates a generator for a previously parsed and resolved template.
     /// Logical filenames control generated names and the `.live.hesw` return type.
+    /// Known `components` let component calls list arguments in declaration order.
     public init(
         renderNodes: [RenderNode],
         parameters: [Parameter],
@@ -21,8 +23,10 @@ public struct CodeGenerator {
         filename: String,
         emitSourceLocations: Bool = true,
         imports: [String] = [],
-        view: TemplateView? = nil
+        view: TemplateView? = nil,
+        components: ComponentSignatures = .init()
     ) {
+        self.components = components
         self.renderNodes = renderNodes
         self.parameters = parameters
         self.sourceFile = sourceFile
@@ -154,39 +158,48 @@ public struct CodeGenerator {
     private func emitComponentNode(_ lines: inout [String], node: ComponentNode, bufferName: String) -> Bool {
         let emittedLocation = emitSourceLocation(lines: &lines, node.metadata)
         let directives = emitDirectives(&lines, attributes: node.attributes, bufferName: bufferName)
-        let attributes = node.attributes.filter { !$0.key.hasPrefix(":") }.map(componentArgument)
-        let slots = Dictionary(grouping: node.namedSlots, by: \.name).sorted { $0.key < $1.key }
-        let hasSlots = !slots.isEmpty || !node.defaultSlot.isEmpty
         let callee = componentCallee(node.name)
-        if !hasSlots {
-            lines.append("    \(bufferName).appendUnsafe(\(callee)(\(attributes.joined(separator: ", "))))")
+        let slots = Dictionary(grouping: node.namedSlots, by: \.name).sorted { $0.key < $1.key }
+        if slots.isEmpty && node.defaultSlot.isEmpty {
+            lines.append("    \(bufferName).appendUnsafe(\(callee)(\(buildComponentArgList(node.attributes, callee: callee))))")
         } else {
-            lines.append("    \(bufferName).appendUnsafe(\(callee)(")
-            for attribute in attributes { lines.append("        \(attribute),") }
-            for (index, group) in slots.enumerated() {
-                let comma = index < slots.count - 1 || !node.defaultSlot.isEmpty ? "," : ""
+            // Each argument is (label, lines); commas are added after ordering.
+            var arguments = node.attributes.filter { !$0.key.hasPrefix(":") }
+                .map { ($0.key.replacingHyphens(), ["        \(componentArgument($0))"]) }
+            for group in slots {
                 let key = group.key.replacingHyphens()
+                var slotLines: [String] = []
                 if group.value.count == 1, let slot = group.value.first, slot.attributes.isEmpty {
-                    lines.append("        \(key): {")
-                    emitContent(&lines, nodes: slot.nodes)
-                    lines.append("        }()\(comma)")
+                    slotLines.append("        \(key): {")
+                    emitContent(&slotLines, nodes: slot.nodes)
+                    slotLines.append("        }()")
                 } else {
-                    lines.append("        \(key): ESW.slots {")
-                    for slot in group.value { emitSlotEntry(&lines, slot: slot) }
-                    lines.append("        }\(comma)")
+                    slotLines.append("        \(key): ESW.slots {")
+                    for slot in group.value { emitSlotEntry(&slotLines, slot: slot) }
+                    slotLines.append("        }")
                 }
+                arguments.append((key, slotLines))
             }
             if !node.defaultSlot.isEmpty {
+                var contentLines: [String] = []
                 if let binding = TemplateValidation.binding(in: node.attributes) {
-                    lines.append("        content: { \(slotValueName) in")
-                    lines.append("            let \(binding) = \(slotValueName)")
-                    emitContent(&lines, nodes: node.defaultSlot)
-                    lines.append("        }")
+                    contentLines.append("        content: { \(slotValueName) in")
+                    contentLines.append("            let \(binding) = \(slotValueName)")
+                    emitContent(&contentLines, nodes: node.defaultSlot)
+                    contentLines.append("        }")
                 } else {
-                    lines.append("        content: {")
-                    emitContent(&lines, nodes: node.defaultSlot)
-                    lines.append("        }()")
+                    contentLines.append("        content: {")
+                    emitContent(&contentLines, nodes: node.defaultSlot)
+                    contentLines.append("        }()")
                 }
+                arguments.append(("content", contentLines))
+            }
+            lines.append("    \(bufferName).appendUnsafe(\(callee)(")
+            let order = argumentOrder(callee, labels: arguments.map(\.0))
+            for (position, index) in order.enumerated() {
+                var argumentLines = arguments[index].1
+                if position < order.count - 1 { argumentLines[argumentLines.count - 1] += "," }
+                lines.append(contentsOf: argumentLines)
             }
             lines.append("    ))")
         }
@@ -269,7 +282,7 @@ public struct CodeGenerator {
             if emitSourceLocation(lines: &lines, meta) { emittedLocation = true }
             let callee = componentCallee(name)
             let directives = emitDirectives(&lines, attributes: attributes, bufferName: bufferName)
-            let argList = buildComponentArgList(attributes)
+            let argList = buildComponentArgList(attributes, callee: callee)
             lines.append("    \(bufferName).appendUnsafe(\(callee)(\(argList)))")
             lines.append(contentsOf: directives)
         }
@@ -320,8 +333,15 @@ public struct CodeGenerator {
             .joined()
     }
 
-    private func buildComponentArgList(_ attributes: [ComponentAttribute]) -> String {
-        attributes.filter { !$0.key.hasPrefix(":") }.map(componentArgument).joined(separator: ", ")
+    private func buildComponentArgList(_ attributes: [ComponentAttribute], callee: String) -> String {
+        let arguments = attributes.filter { !$0.key.hasPrefix(":") }
+        return argumentOrder(callee, labels: arguments.map { $0.key.replacingHyphens() })
+            .map { componentArgument(arguments[$0]) }.joined(separator: ", ")
+    }
+
+    /// Declaration order when the callee's signature is known, otherwise template order.
+    private func argumentOrder(_ callee: String, labels: [String]) -> [Int] {
+        components.order(callee: callee, labels: labels) ?? Array(labels.indices)
     }
 
     // MARK: - Private helpers

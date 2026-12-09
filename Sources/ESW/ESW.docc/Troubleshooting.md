@@ -37,8 +37,9 @@ defaults do not create values for a macro expansion.
 ### An attribute expression is rejected
 
 In HTML mode write `value={name}`, not `value="<%= name %>"`. For a component,
-argument labels and ordering must match the Swift renderer. An ordinary HTML tag
-does not have component argument ordering constraints.
+argument labels must match the Swift renderer. Their order matters only when the
+compiler cannot see a single matching signature, such as in inline macros; see
+<doc:ComponentsAndSlots>.
 
 ### `render` resolves to my view's method
 

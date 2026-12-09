@@ -22,23 +22,28 @@
 /// </.card>
 /// ```
 ///
-/// ## Argument Ordering Convention
+/// ## Argument Order
 ///
-/// When using content slots, component `render()` functions should follow this argument order:
-/// 1. Attributes (in source order from the template)
-/// 2. Named slots (alphabetically by slot name)
-/// 3. Default content slot (always last, with default value for optional content)
+/// Attributes are labelled arguments, named slots are arguments named after the slot,
+/// and content outside named slots is `content`. In file templates compiled by the
+/// build plugin, the generated call lists them in the order `render` declares them,
+/// so template order does not matter:
 ///
 /// ```swift
 /// struct Card: ESWComponent {
 ///     static func render(
-///         title: String,              // attribute (source order)
-///         footer: String = "",        // named slot (alphabetical, optional)
-///         header: String = "",        // named slot (alphabetical, optional)
-///         content: String = ""        // default slot (always last, optional)
+///         content: String = "",       // default slot, any position
+///         title: String,              // attribute
+///         header: String = "",        // named slot, optional
+///         footer: String = ""
 ///     ) -> String { ... }
 /// }
 /// ```
+///
+/// The older order applies when the compiler cannot see a single matching signature:
+/// inline `#esw`, `#hesw` and `#live` macros, components from another module, and
+/// overloaded `render` functions. Declare attributes in template order, then named
+/// slots alphabetically, then `content` last.
 /// Marker protocol: Swift checks the concrete `static render(...) -> String`
 /// call, including required attributes, argument types, and slot parameters.
 ///

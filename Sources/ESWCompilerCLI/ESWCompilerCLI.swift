@@ -12,8 +12,10 @@ struct ESWCompilerCLI {
             }
             let inputPaths = Set(options.inputs.map { URL(fileURLWithPath: $0).standardizedFileURL.path })
             var views: [String: TemplateView] = [:]
+            var sources: [String] = []
             for sourceFile in options.viewSources {
                 let source = try String(contentsOfFile: sourceFile, encoding: .utf8)
+                sources.append(source)
                 for view in try TemplateView.discover(source: source, sourceFile: sourceFile) {
                     let path = URL(fileURLWithPath: sourceFile).deletingLastPathComponent()
                         .appendingPathComponent(view.templatePath!).standardizedFileURL.path
@@ -32,13 +34,15 @@ struct ESWCompilerCLI {
                                       source: try String(contentsOfFile: path, encoding: .utf8),
                                       sourceFile: path, view: view)
             }
+            let components = ComponentSignatures(sources: sources)
             let result: String
             if options.batch {
-                result = try compileTemplates(templates, emitSourceLocations: options.sourceLocations)
+                result = try compileTemplates(templates, emitSourceLocations: options.sourceLocations, components: components)
             } else {
                 let template = templates[0]
                 result = try compile(source: template.source, filename: template.name, sourceFile: template.sourceFile,
-                                     emitSourceLocations: options.sourceLocations, syntax: options.syntax, view: template.view)
+                                     emitSourceLocations: options.sourceLocations, syntax: options.syntax, view: template.view,
+                                     components: components)
             }
             if let output = options.output {
                 try result.write(toFile: output, atomically: true, encoding: .utf8)

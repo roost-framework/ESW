@@ -26,9 +26,27 @@ Quoted component attributes are Swift strings. Braced attributes are Swift
 expressions, and bare attributes pass `true`. Qualified tags such as
 `<UI.button label="Save" />` call `UI.button(...)` directly.
 
-Unlike ordinary HTML attributes, component arguments follow Swift parameter
-ordering: **attributes in source order, named slots alphabetically, then default
-`content` last**. Give parameters defaults when callers may omit them.
+Give parameters defaults when callers may omit them.
+
+### Argument order
+
+In file templates compiled by `ESWBuildPlugin` or `ESWCompilerCLI` with
+`--view-source`, the compiler reads the target's Swift sources and lists component
+arguments in the order the signature declares them. Attributes, named slots and
+`content` can appear in any order in the template, and the signature can declare
+them in any order.
+
+Reordering needs exactly one known signature that contains every supplied label.
+Otherwise the call keeps the older order: **attributes in source order, named slots
+alphabetically, then default `content` last**, and the signature must match it.
+That is the case for inline `#esw`, `#hesw` and `#live` templates, which see only
+their own text; components from another module; `render` overloads with different
+labels, including different signatures in `#if` branches; and `<.button>` when a
+nested type such as `Outer.Button` also declares `render`. Call a nested component
+by its full path, such as `<Outer.Button.render>`.
+
+Swift evaluates arguments in the order the call lists them, so attribute expressions
+and string slots run in declaration order, not template order.
 
 ### String content and named slots
 

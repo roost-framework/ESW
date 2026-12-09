@@ -127,6 +127,8 @@ let scopedCard = renderScopedCard(title: "<Hi>")
 assert(scopedCard.contains("<article data-esw=\"scoped-card-c2471d11\"><h2 class=\"title\">&lt;Hi&gt;</h2></article>"))
 assert(ESWStyles.css.contains("@scope ([data-esw=\"scoped-card-c2471d11\"]) to ([data-esw]) {"))
 assert(ESWStyles.css.contains(".title { font-weight: bold; }"))
+// Component arguments follow the Swift declaration order, not the template order.
+assert(renderNotice().hasPrefix("<aside class=\"info\"><b>Saved</b><span class=\"active\">New</span><small>Done</small></aside>"))
 print("All ESW, HESW, macro, namespaced template, typed view, typed slot, and scoped style fixture assertions passed.")
 if CommandLine.arguments.dropFirst().first == "--keyed-wire" {
     print("KEYED_WIRE:" + (try keyedWireFixture()))

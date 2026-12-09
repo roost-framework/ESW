@@ -73,7 +73,7 @@ protocols are not interchangeable with Phoenix.
 | Compile templates into functions | Build plugin and macros |
 | Separate view logic and template | `@ESWTemplate` on ordinary Swift structs; no template header required |
 | HTML validation, dynamic/boolean attributes, class lists and attribute spreads | Implemented in HESW |
-| `:if` / `:for`, function components, default/named/repeated/bound slots | Implemented; arguments follow Swift ordering and type checking |
+| `:if` / `:for`, function components, default/named/repeated/bound slots | Implemented; Swift type-checks every argument, and file templates list them in the component's declaration order |
 | Keyed comprehensions with `:key` | Implemented on HTML elements and function components with `:for`; nested lists supported |
 | Editor tooling | Neovim syntax highlighting; dedicated template formatter and LSP missing |
 | EEx runtime evaluation and customizable engine API | No equivalent public API |
@@ -457,6 +457,8 @@ Generates:
 Button.render(label: "Click me", disabled: true)
 ```
 
+In file templates compiled by the build plugin or `ESWCompilerCLI`, attribute order does not matter: `<.button disabled label="Click me" />` generates the same call, because ESW reads the target's Swift sources and lists arguments in the order `render` declares them. See [Argument order](#argument-order).
+
 ### Component Slots
 
 Pass content regions to components using slots:
@@ -465,8 +467,8 @@ Pass content regions to components using slots:
 struct Card: ESWComponent {
     static func render(
         title: String,
-        footer: String = "",       // Named slots in alphabetical order
-        header: String = "",
+        header: String = "",       // Named slots
+        footer: String = "",
         content: String = ""       // Default slot
     ) -> String {
         """
@@ -500,7 +502,7 @@ struct Card: ESWComponent {
 
 - Content outside named slots goes to the default `content:` parameter.
 - `<:name>` regions map to named parameters and must be direct component children in HTML mode.
-- Attributes follow source order; named slots follow alphabetical order, with `content:` last. Match that order in your Swift signature.
+- In file templates, attributes and slots can appear in any order; see [Argument order](#argument-order).
 - A single named slot without attributes or directives remains a `String`, preserving existing components.
 
 ### Typed, Deferred Slots
@@ -536,6 +538,20 @@ Slot attributes are evaluated at the call site. The body runs only when the comp
 `:for` can create entries and `:if` can filter them. The loop variable is available to attributes, conditions, and content. The `:let` binding belongs only to the deferred body; it is unavailable to that entry’s attributes or condition. Tuple patterns such as `:let={(key, value)}` are supported. A self-closing entry cannot declare `:let`.
 
 A component can make a slot optional by giving its array parameter a default of `[]`. Missing required parameters, wrong attribute types, and unknown input members are Swift compilation errors.
+
+### Argument order
+
+The build plugin passes every Swift file of the target to the compiler, which records the argument labels of each `static func`. When a component call names exactly one such signature and every attribute and slot is one of its labels, the generated call lists arguments in declaration order. Template order then does not matter, and the signature can declare its parameters in any order.
+
+Otherwise arguments keep the old order: **attributes in template order, then named slots alphabetically, then `content`**, and the signature must match it. This applies to:
+
+- `#esw`, `#hesw` and `#live`, which see only their own text, never other files;
+- components declared in another module;
+- overloaded functions with different labels, including different signatures in `#if` branches;
+- a label the signature does not declare, or a label declared twice (Swift then reports the mismatch on the template line);
+- `<.button>` when a nested type such as `Outer.Button` also declares `render`, since Swift may pick either. Call a nested component by its full path, such as `<Outer.Button.render>`.
+
+Reordering never adds, drops, or renames an argument. Swift evaluates arguments in the order the call lists them, so attribute expressions and string slots run in declaration order, not template order.
 
 ### Deferred Default Content
 

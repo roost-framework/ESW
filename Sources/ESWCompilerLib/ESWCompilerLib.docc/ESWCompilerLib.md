@@ -18,12 +18,13 @@ and source locations remain consistent.
 ### Build tools
 
 - <doc:CompilingTemplates>
-- ``compile(source:filename:sourceFile:emitSourceLocations:syntax:view:)``
+- ``compile(source:filename:sourceFile:emitSourceLocations:syntax:view:components:)``
 - ``compileExpression(source:sourceFile:syntax:live:)``
-- ``compileTemplates(_:emitSourceLocations:)``
+- ``compileTemplates(_:emitSourceLocations:components:)``
 - ``TemplateSource``
 - ``TemplateView``
 - ``TemplateSyntax``
+- ``ComponentSignatures``
 - ``Naming``
 
 ### Compiler stages and intermediate data

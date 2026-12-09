@@ -12,3 +12,17 @@ struct PersonTable: ESWComponent {
         return "<table><thead>\(header)</thead><tbody>\(rows)</tbody></table>"
     }
 }
+
+// Declared outside the old "attributes, slots alphabetically, content last" order;
+// notice.hesw passes the arguments in yet another order.
+struct Notice: ESWComponent {
+    static func render(content: String, tone: String, footer: String = "", label: String) -> String {
+        "<aside class=\"\(tone)\"><b>\(ESW.escape(label))</b>\(content)<small>\(footer)</small></aside>"
+    }
+}
+
+struct Pill: ESWComponent {
+    static func render(text: String, active: Bool = false) -> String {
+        "<span\(active ? " class=\"active\"" : "")>\(ESW.escape(text))</span>"
+    }
+}
