@@ -76,13 +76,15 @@ struct ProbeTable: ESWComponent {
         leak_output = probe / "leak-generated.swift"
         leak_view.write_text('import ESW\nstruct Secret { let hash: String }\n@ESWTemplate("leak.hesw")\n'
                              'struct LeakView { let user: Secret; let items: [String]; let name: String? }\n')
-        leak_template.write_text("<p>{name}</p>\n<p>{user}</p>\n<p><%= items %></p>\n")
+        leak_template.write_text("<p>{name}</p>\n<p>{user}</p>\n<p><%= items %></p>\n"
+                                 '<p title={name} hidden={name == nil} class={["a", name, true, nil]} data-n={1}></p>\n'
+                                 "<p title={user}></p>\n<p class={[\"a\", user]}></p>\n")
         run([compiler, leak_template, "--view-source", leak_view, "--source-location", "--output", leak_output])
         diagnostic = run(["swiftc", "-typecheck", *includes, *plugin, leak_view, leak_output])
         warnings = [line.split(": warning:")[0] for line in diagnostic.splitlines()
                     if line.startswith(str(leak_template)) and "must conform to ESWRenderable" in line]
-        assert warnings == [f"{leak_template}:2:14", f"{leak_template}:3:14"], diagnostic
-        print("Unrenderable template output warns on its template line.", flush=True)
+        assert warnings == [f"{leak_template}:{line}" for line in ("2:14", "3:14", "5:31", "6:31")], diagnostic
+        print("Unrenderable template output and attribute values warn on their template line.", flush=True)
 
         typed_template = probe / "typed.esw"
         companion = probe / "TypedView.swift"

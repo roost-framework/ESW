@@ -14,7 +14,7 @@ are unwrapped; a missing value renders as an empty string. Booleans render as
 The value must conform to ``ESWRenderable``, so writing `{user}` instead of
 `{user.name}` cannot print a whole struct, password hash included, into the page.
 Strings, `Substring`, `Character`, the standard integer and floating-point types,
-`Bool`, `UUID`, ``ESWValue``, and optionals of these conform. Collections do not;
+`Decimal`, `Bool`, `UUID`, ``ESWValue``, and optionals of these conform. Collections do not;
 render their elements with `:for`. In ESW 1.x other types, including values typed
 `Any`, still compile through the old `String(describing:)` path with a deprecation
 warning on the template line. ESW 2.0 makes this an error.
@@ -56,9 +56,19 @@ not necessary for ordinary strings, which already receive default escaping.
 
 ### Attribute boundaries
 
-``ESW/attribute(_:_:)-(String,Any?)`` escapes both safe and unsafe strings for a quoted attribute.
-Attribute values are not yet checked against ``ESWRenderable``.
-Trust for an HTML body never bypasses attribute escaping. Dynamic HESW (HTML-aware ESW) attributes
+`ESW.attribute(_:_:)` escapes both safe and unsafe strings for a quoted attribute.
+Trust for an HTML body never bypasses attribute escaping.
+
+A dynamic attribute value, `title={value}`, must conform to ``ESWRenderable`` too,
+and renders the same text as body output. Attributes keep their own rules: `nil`
+omits the attribute, and `Bool` emits a bare attribute or nothing (`aria-*` and
+`data-*` get `"true"` or `"false"`). A `class` list such as
+`class={["button", active ? "active" : nil]}` may mix renderable types, `nil`, and
+booleans; a typed array such as `[String]` works as well. As in body output, other
+types compile with a deprecation warning on the template line, including hand-written
+calls to ``ESW/attribute(_:_:)-(String,Any?)`` with an unsupported value. ESW 2.0 makes
+this an error. Attribute maps, `{attributes}` with a `[String: Any?]`, are not checked:
+they are assembled on purpose, and their values are mixed by nature. Dynamic HESW (HTML-aware ESW) attributes
 and spreads use these helpers automatically.
 
 HTML escaping does not establish a URL scheme policy, sanitize HTML, encode

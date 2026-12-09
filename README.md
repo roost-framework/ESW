@@ -231,11 +231,11 @@ var show: Bool = true
 | Syntax | Behavior |
 |--------|----------|
 | `{expression}` | HTML-escaped body output, like `<%= expression %>` |
-| `title={value}` | Quoted, escaped attribute; `nil` omits it |
+| `title={value}` | Quoted, escaped attribute of an `ESWRenderable` value; `nil` omits it |
 | `disabled={flag}` | Boolean attribute: `true` emits it, `false` omits it |
 | `aria-expanded={flag}` | `aria-*` and `data-*` booleans render as `"true"` or `"false"` |
 | `class={["button", active ? "active" : nil]}` | Joins class names; ignores `nil`, booleans, and empty entries |
-| `{attributes}` inside a tag | Expands a `[String: Any?]` map in sorted key order |
+| `{attributes}` inside a tag | Expands a `[String: Any?]` map in sorted key order; values are not type-checked |
 | `:if={condition}` | Conditionally renders an element or component |
 | `:for={item in items}` | Repeats an element or component |
 | `:key={item.id}` with `:for` | Gives each repeated element/component a stable live-render identity |
@@ -727,14 +727,14 @@ conn.html(page)
 - `<%= %>` — HTML-escapes output (default)
 - `<%== %>` — Raw output, no escaping
 
-Output must conform to `ESWRenderable`, so `{user}` instead of `{user.name}` is caught at compile time instead of printing the whole struct. Strings, `Substring`, `Character`, the standard integer and floating-point types, `Bool`, `UUID`, `ESWValue` (from `render(...)` and `renderSlot(...)`), and optionals of these conform; `nil` renders nothing. Collections do not: loop with `:for`. Other types currently compile with a deprecation warning on the template line (an error in 2.0); values typed `Any` take that path too. Opt a type in with one line:
+Output must conform to `ESWRenderable`, so `{user}` instead of `{user.name}` is caught at compile time instead of printing the whole struct. Strings, `Substring`, `Character`, the standard integer and floating-point types, `Decimal`, `Bool`, `UUID`, `ESWValue` (from `render(...)` and `renderSlot(...)`), and optionals of these conform; `nil` renders nothing. Collections do not: loop with `:for`. Other types currently compile with a deprecation warning on the template line (an error in 2.0); values typed `Any` take that path too. Opt a type in with one line:
 
 ```swift
 extension Money: ESWRenderable {}                               // CustomStringConvertible: escaped description
 extension User: ESWRenderable { var eswValue: ESWValue { .unsafe(name) } }  // anything else: pick the text
 ```
 
-Attribute values (`title={x}`, class lists, attribute maps) are not checked yet.
+Attribute values follow the same rule: `title={user}` warns too, and an opted-in type renders the same text in an attribute as in the body. `class={...}` lists may mix renderable values, `nil`, and booleans in one literal, or come from a typed array such as `[String]`. Attribute maps (`{attributes}`, a `[String: Any?]`) are not checked: their values are mixed by nature.
 
 Escaping processes Unicode scalars, including quotes with combining marks. Trusted body HTML is still escaped in attribute values. HTML escaping does not serialize JavaScript/CSS data or validate URL schemes; prepare values for those contexts explicitly.
 

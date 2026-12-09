@@ -11,12 +11,14 @@ public enum ESWValue: Sendable {
     case unsafe(String)
 }
 
-/// A value that templates may write into HTML body output with `{expr}` or `<%= expr %>`.
+/// A value that templates may write into HTML body output with `{expr}` or `<%= expr %>`,
+/// and into an attribute with `name={expr}`.
 ///
 /// Output is checked at compile time so that writing `{user}` instead of `{user.name}`
-/// cannot print a whole struct into the page. Strings, characters, numbers, `Bool`,
+/// cannot print a whole struct into the page. Strings, characters, numbers, `Decimal`, `Bool`,
 /// `UUID`, ``ESWValue``, and optionals of these conform; `nil` renders as nothing.
-/// Collections deliberately do not conform: iterate with `:for` instead.
+/// Collections deliberately do not conform: iterate with `:for` instead. Attributes apply
+/// their own rules to the same values: `nil` omits the attribute and `Bool` toggles it.
 ///
 /// Opt a type in with one line. A `CustomStringConvertible` type renders its
 /// escaped `description`:
@@ -48,6 +50,7 @@ extension String: ESWRenderable {}
 extension Substring: ESWRenderable {}
 extension Character: ESWRenderable {}
 extension UUID: ESWRenderable {}
+extension Decimal: ESWRenderable {}
 // Descriptions of these types never contain HTML delimiters, so they skip the escape scan.
 extension Bool: ESWRenderable { public var eswValue: ESWValue { .safe(description) } }
 extension Int: ESWRenderable { public var eswValue: ESWValue { .safe(description) } }
