@@ -68,8 +68,11 @@ use `:key` when rows move. Inside these elements, `<% %>` code runs in a closure
 
 Free-form `<% if ... { %>` and `<% for ... { %>` blocks are arbitrary Swift and stay
 flat, so a different branch or loop count changes the static shape and sends a full
-snapshot. Use `:if` and `:for` for stable shapes. A string-returning component is
-one opaque dynamic fragment, although its own slot bodies still render normally.
+snapshot. Use `:if` and `:for` for stable shapes.
+
+A component that returns `String` is one opaque dynamic fragment. A component that
+returns ``ESWLiveRender`` occupies one nested slot, so its own values and its immediate
+slot content are diffed individually; see <doc:ComponentsAndSlots>.
 
 Stable HTML `id` attributes help the browser preserve elements during DOM
 reconciliation. `:key` controls wire diffing separately and does not emit an HTML

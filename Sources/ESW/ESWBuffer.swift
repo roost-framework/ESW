@@ -1,6 +1,6 @@
 /// Accumulates HTML for a string-returning compiled template.
 ///
-/// Generated code appends literal markup with ``append(_:)`` and dynamic text
+/// Generated code appends literal markup with ``append(_:)-(String)`` and dynamic text
 /// with `appendEscaped(_:)`. Applications normally call a generated renderer.
 public struct ESWBuffer: Sendable {
     private var content: String = ""

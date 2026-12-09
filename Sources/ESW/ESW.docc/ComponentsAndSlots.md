@@ -158,3 +158,37 @@ let html = #hesw("""
 
 The default content binding is not visible to named slots. Without `:let`, default
 content keeps its `String` convention.
+
+### Live components
+
+In a `#live` or `.live.hesw` template, a component that returns `String` is one opaque
+value: a change inside it resends its whole HTML. A component that returns
+``ESWLiveRender`` is nested instead, and its values are patched individually.
+
+```swift
+struct Card: ESWComponent {
+    static func render(title: String, footer: ESWLiveRender = .empty, content: ESWLiveRender = .empty) -> ESWLiveRender {
+        #live("<article><h2>{title}</h2>{content}<footer>{footer}</footer></article>")
+    }
+}
+
+func page(title: String, note: String, showNote: Bool) -> ESWLiveRender {
+    #live("""
+    <.card title={title}>
+      <:footer>Updated</:footer>
+      <p :if={showNote}>{note}</p>
+    </.card>
+    """)
+}
+```
+
+Changing `title` sends that one value. A slot parameter of type ``ESWLiveRender``
+receives its content as a structured render too, so changing `note` or toggling the
+`:if` patches only that part. Use ``ESWLiveRender/empty`` as the default of an optional
+slot, and embed a render with `{content}`: it is not escaped a second time.
+
+The parameter and return types decide for each component. Components that take and
+return `String` keep working unchanged, and the two kinds can be mixed and nested. A
+live component also works in `#hesw` and `.hesw` templates, where it produces the same
+HTML after building the structured render first. Deferred slots, meaning `:let`
+content and ``ESWSlot`` entries, still render to `String`.

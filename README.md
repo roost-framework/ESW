@@ -85,7 +85,8 @@ protocols are not interchangeable with Phoenix.
 | Click, submit, change and debounce bindings | Implemented basic bindings |
 | Focus, selection, dirty-input preservation, reconnect and event retries | Implemented |
 | Incremental rendering | Changed dynamic values and nested row patches; `:if` and `:for` keep stable slots; every Swift expression still evaluates |
-| Assign dependency tracking and general component render trees | Missing; string-returning components remain opaque fragments |
+| Component render trees | Components that return `ESWLiveRender` are diffed value by value, with their immediate slot content; components that return `String` remain opaque fragments |
+| Assign dependency tracking | Missing |
 | Nested stateful live components, streams and live navigation | Missing |
 | Integrated live uploads, Phoenix-style JS hooks/commands and managed async assignments | Missing |
 
@@ -578,6 +579,29 @@ struct Form: ESWComponent {
 ```
 
 Named slots retain their own scope; a default slot’s binding does not leak into them. Components without `:let` retain their existing String content parameter.
+
+### Live Components
+
+In a `#live` or `.live.hesw` template, a component that returns `String` is one opaque value: any change inside it resends its whole HTML. Return `ESWLiveRender` instead, and the component's own values are patched one by one:
+
+```swift
+struct Card: ESWComponent {
+    static func render(title: String, footer: ESWLiveRender = .empty, content: ESWLiveRender = .empty) -> ESWLiveRender {
+        #live("<article><h2>{title}</h2>{content}<footer>{footer}</footer></article>")
+    }
+}
+```
+
+```html
+<.card title={title}>
+  <p :if={showNote}>{note}</p>
+  <:footer>{rows.count} rows</:footer>
+</.card>
+```
+
+Changing `title` sends that one value. A slot parameter typed `ESWLiveRender` receives its content as a structured render as well, so changing `note` or toggling the `:if` patches only that part. `ESWLiveRender.empty` is the default for an optional slot. Embed a render with `{content}`; it is not escaped a second time.
+
+The parameter and return types decide, component by component. Existing `String` components keep working unchanged, and the two kinds can be mixed and nested. A live component also works in a string template, where it produces the same HTML after building the structured render first. Deferred slots (`:let` content and typed `ESWSlot` entries) still render to `String`.
 
 ---
 
