@@ -111,7 +111,7 @@ Add ESW to your application's `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/roost-framework/ESW.git", from: "1.9.0"),
+    .package(url: "https://github.com/roost-framework/ESW.git", from: "1.10.0"),
 ]
 ```
 
