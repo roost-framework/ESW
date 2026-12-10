@@ -89,7 +89,9 @@ has succeeded; a shut-down host cannot accept new mounts.
 
 An instance whose page never connects, or whose stream ends without a reconnect,
 closes after the idle timeout, so abandoned page loads do not hold host capacity
-for the full lifetime. All state, streams, and retry history are process-local. Expiry closes the
+for the full lifetime. The timeout counts from when the adapter ends the
+subscription, which can be later than when the browser left (see <doc:BrowserIntegration>).
+All state, streams, and retry history are process-local. Expiry closes the
 instance; a browser reload creates a new one. The bundled client reloads the page
 by itself when an instance has expired, unless a control holds unsent edits, the
 page is hidden, it already reloaded for this reason within 10 seconds, or the

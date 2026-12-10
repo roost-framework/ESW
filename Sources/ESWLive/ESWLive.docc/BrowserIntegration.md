@@ -28,6 +28,18 @@ reconnect. Apply bounded forwarding queues and await network writes; the session
 buffer limit alone does not bound every queue in an HTTP adapter. A missing or
 expired stream should return HTTP 204 so EventSource stops retrying.
 
+`host.mount(owner:context:)` throws `LiveError.capacity` when the host is full.
+Answer that page request with HTTP 503 rather than letting it surface as an
+unhandled error.
+
+The idle timeout starts when the adapter ends the subscription, not when the
+browser leaves. An adapter that notices a closed connection only through a failed
+heartbeat write ends the subscription a few heartbeat intervals later, and a
+connection that drops without closing (a sleeping laptop, a lost network) is not
+noticed until the transport gives up. If host capacity matters, end the
+subscription when the framework reports that the peer closed, or shorten the
+heartbeat.
+
 The development adapter uses a 64 KiB POST-body limit and 15-second SSE comment
 heartbeats. These are adapter choices, separate from the Swift event-value limit.
 Avoid exposing server exception details in browser error responses.
