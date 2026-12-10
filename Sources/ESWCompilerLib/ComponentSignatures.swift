@@ -8,7 +8,7 @@ import SwiftSyntax
 /// (`Button.render` for `<.button>`, `UI.table` for `<UI.table>`) names exactly one label
 /// list, no nested declaration ends with the same path, and every supplied label appears
 /// once in that list. Any other call keeps template order and Swift reports the mismatch.
-public struct ComponentSignatures: Sendable {
+public struct ComponentSignatures: Sendable, Codable {
     /// Qualified function path, such as `UI.table`, to each distinct label list declared for it.
     private var labels: [String: Set<[String]>] = [:]
 
@@ -19,6 +19,14 @@ public struct ComponentSignatures: Sendable {
             let visitor = StaticFunctions(viewMode: .sourceAccurate)
             visitor.walk(Parser.parse(source: source))
             for (path, list) in visitor.found { labels[path, default: []].insert(list) }
+        }
+    }
+
+    /// Combines signatures collected one source at a time, so a caller can keep the
+    /// result for each unchanged source instead of parsing it again.
+    public init(merging signatures: [ComponentSignatures]) {
+        for signature in signatures {
+            labels.merge(signature.labels) { $0.union($1) }
         }
     }
 

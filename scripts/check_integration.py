@@ -4,7 +4,9 @@
 Usage: python3 scripts/check_integration.py
 """
 import argparse
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 
@@ -50,6 +52,44 @@ def main():
         diagnostic = run([compiler, malformed], succeeds=False)
         assert f"{malformed}:3:1: error:" in diagnostic and "expected </span>" in diagnostic
         print("Batch collisions, atomic output, and template diagnostics passed.", flush=True)
+
+        steady = probe / "steady.swift"
+        batch = [compiler, "--batch", "--root", probe, "--output", steady, first]
+        run(batch)
+        written = steady.stat()
+        run(batch)
+        assert (steady.stat().st_mtime_ns, steady.stat().st_ino) == (written.st_mtime_ns, written.st_ino), \
+            "Identical output must be left alone, or Swift compiles it again"
+        first.write_text("<p>Changed</p>")
+        run(batch)
+        assert "Changed" in steady.read_text()
+
+        # A copy of the tool, so its modification time can change without touching the build.
+        tool = Path(shutil.copy2(compiler, probe / "compiler-copy"))
+        component = probe / "Badge.swift"
+        badge = probe / "badge.hesw"
+        ordered = probe / "ordered.swift"
+        declaration = 'struct Badge {{ static func render({}) -> String {{ "" }} }}\n'
+        component.write_text(declaration.format("tone: String, text: String"))
+        badge.write_text('<.badge text="a" tone="b" />')
+        scan = [tool, "--batch", "--root", probe, "--cache", probe / "sources.json", "--output", ordered,
+                "--view-source", component, badge]
+        tone_first, text_first = 'Badge.render(tone: #"b"#, text: #"a"#)', 'Badge.render(text: #"a"#, tone: #"b"#)'
+        run(scan)
+        assert tone_first in ordered.read_text()
+        stamp = component.stat()
+        component.write_text(declaration.format("text: String, tone: String"))
+        os.utime(component, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        run(scan)
+        assert tone_first in ordered.read_text(), "A source with the same size and modification time must not be parsed again"
+        os.utime(tool, ns=(stamp.st_atime_ns, tool.stat().st_mtime_ns + 10**9))
+        run(scan)
+        assert text_first in ordered.read_text(), "A different tool must not trust the previous tool's cache"
+        component.write_text(declaration.format("tone: String, text: String"))
+        os.utime(component, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 10**9))
+        run(scan)
+        assert tone_first in ordered.read_text(), "A source with a new modification time must be parsed again"
+        print("Identical output is left alone, and unchanged sources are not parsed again.", flush=True)
 
         prefix = """import ESW
 struct Row { let name: String }
@@ -126,6 +166,24 @@ struct ProbeTable: ESWComponent {
 
     fixture = ROOT / "Fixtures/PluginConsumer"
     run(["swift", "run", "--disable-sandbox", "App"], cwd=fixture)
+
+    def generated():
+        return {file: file.stat().st_mtime_ns for file in (fixture / ".build/plugins/outputs").rglob("ESWBuildPlugin/*.swift")}
+
+    before = generated()
+    assert before
+    unrelated = fixture / "Sources/App/main.swift"
+    original = unrelated.read_bytes()
+    modified = original + b"\n// ESW_UNRELATED_EDIT_PROBE_3F6C2B90\n"
+    try:
+        unrelated.write_bytes(modified)
+        run(["swift", "run", "--disable-sandbox", "App"], cwd=fixture)
+        assert generated() == before, "A Swift edit that changes no generated code must not rewrite it"
+    finally:
+        if unrelated.read_bytes() != modified:
+            raise RuntimeError("The unrelated-edit probe changed concurrently; refusing to overwrite it")
+        unrelated.write_bytes(original)
+    print("A Swift edit that changes no generated code leaves the generated files alone; source restored.", flush=True)
     template = fixture / "Sources/App/Views/posts/index.esw"
     original = template.read_bytes()
     marker = "ESW_INCREMENTAL_PROBE_7DADF281"

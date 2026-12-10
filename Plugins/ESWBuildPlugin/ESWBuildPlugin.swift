@@ -17,7 +17,8 @@ struct ESWBuildPlugin: BuildToolPlugin {
             displayName: "Compiling ESW templates for \(target.name)",
             executable: tool.url,
             arguments: ["--batch", "--root", target.directoryURL.path,
-                        "--output", output.path, "--source-location"]
+                        "--output", output.path, "--source-location",
+                        "--cache", context.pluginWorkDirectoryURL.appending(path: "ESWSources.json").path]
                 + viewSources.flatMap { ["--view-source", $0.path] } + templates.map(\.path),
             inputFiles: templates + viewSources,
             outputFiles: [output]

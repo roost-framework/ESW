@@ -7,10 +7,12 @@ struct Options {
            ESWCompilerCLI --batch --root <target-directory> --output <file.swift> <templates...>
 
     Pass --view-source <file.swift> for each source containing @ESWTemplate views.
+    Pass --cache <file> to keep what each view source declares between runs.
     """
     var inputs: [String] = []
     var viewSources: [String] = []
     var output: String?
+    var cache: String?
     var root: String?
     var sourceLocations = false
     var syntax: TemplateSyntax?
@@ -22,13 +24,14 @@ struct Options {
         while index < arguments.count {
             let argument = arguments[index]
             switch argument {
-            case "--output", "--root", "--view-source":
+            case "--output", "--root", "--view-source", "--cache":
                 guard index + 1 < arguments.count else {
                     throw ESWTemplateError("error: \(argument) requires a path")
                 }
                 index += 1
                 if argument == "--output" { output = arguments[index] }
                 else if argument == "--view-source" { viewSources.append(arguments[index]) }
+                else if argument == "--cache" { cache = arguments[index] }
                 else { root = arguments[index] }
             case "--source-location": sourceLocations = true
             case "--hesw", "--heex": syntax = .hesw

@@ -4,7 +4,7 @@ import SwiftSyntax
 /// A Swift view supplies the rendering scope for its associated template.
 /// Stored properties, defaults, generics, and helpers remain ordinary Swift;
 /// ESW only needs the type name, visibility, and imports for its extension.
-public struct TemplateView: Sendable {
+public struct TemplateView: Sendable, Codable {
     /// The top-level struct name, preserving Swift identifier escaping.
     public let typeName: String
     /// Imports to reproduce in the generated file, including conditional import blocks.
@@ -21,6 +21,8 @@ public struct TemplateView: Sendable {
     /// plugin supplies every Swift source so adding/removing an annotation also
     /// invalidates its output. No naming convention or macro filesystem reads.
     public static func discover(source: String, sourceFile: String) throws -> [TemplateView] {
+        // Parsing is the slow part, and most sources never mention the attribute.
+        guard source.contains("ESWTemplate") else { return [] }
         let tree = Parser.parse(source: source)
         let visitor = TemplateAnnotations(viewMode: .sourceAccurate)
         visitor.walk(tree)

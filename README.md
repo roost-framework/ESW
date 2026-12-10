@@ -707,6 +707,8 @@ swift run ESWCompilerCLI --batch --root Sources/App --output /tmp/ESWTemplates.s
 
 The plugin regenerates one Swift file for the target when a template changes. Generation is atomic: parsing or name-collision errors leave the previous output intact.
 
+Generation also reruns when a Swift source of the target changes, because typed views and component signatures come from those sources. Only the changed sources are parsed again, and output that comes out identical is not rewritten, so Swift does not compile it again.
+
 ---
 
 ## Layouts

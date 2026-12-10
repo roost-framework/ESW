@@ -12,11 +12,20 @@ struct ESWCompilerCLI {
             }
             let inputPaths = Set(options.inputs.map { URL(fileURLWithPath: $0).standardizedFileURL.path })
             var views: [String: TemplateView] = [:]
-            var sources: [String] = []
+            let previous = options.cache.flatMap(ScanCache.init(path:))
+            var scans = ScanCache()
             for sourceFile in options.viewSources {
-                let source = try String(contentsOfFile: sourceFile, encoding: .utf8)
-                sources.append(source)
-                for view in try TemplateView.discover(source: source, sourceFile: sourceFile) {
+                let stamp = ScanCache.stamp(sourceFile)
+                let scan: SourceScan
+                if let kept = previous?.sources[sourceFile], kept.stamp == stamp {
+                    scan = kept
+                } else {
+                    let source = try String(contentsOfFile: sourceFile, encoding: .utf8)
+                    scan = SourceScan(stamp: stamp, views: try TemplateView.discover(source: source, sourceFile: sourceFile),
+                                      signatures: ComponentSignatures(sources: [source]))
+                }
+                scans.sources[sourceFile] = scan
+                for view in scan.views {
                     let path = URL(fileURLWithPath: sourceFile).deletingLastPathComponent()
                         .appendingPathComponent(view.templatePath!).standardizedFileURL.path
                     guard inputPaths.contains(path) else {
@@ -34,7 +43,7 @@ struct ESWCompilerCLI {
                                       source: try String(contentsOfFile: path, encoding: .utf8),
                                       sourceFile: path, view: view)
             }
-            let components = ComponentSignatures(sources: sources)
+            let components = ComponentSignatures(merging: scans.sources.values.map(\.signatures))
             let result: String
             if options.batch {
                 result = try compileTemplates(templates, emitSourceLocations: options.sourceLocations, components: components)
@@ -45,13 +54,22 @@ struct ESWCompilerCLI {
                                      components: components)
             }
             if let output = options.output {
-                try result.write(toFile: output, atomically: true, encoding: .utf8)
+                try write(result, to: output)
             } else {
                 print(result, terminator: "")
             }
+            if let cache = options.cache { scans.save(to: cache) }
         } catch {
             FileHandle.standardError.write(Data("\(error)\n".utf8))
             exit(1)
         }
+    }
+
+    /// Leaves a file that already has these contents alone: a new modification time
+    /// would make Swift compile it again.
+    static func write(_ contents: String, to path: String) throws {
+        let data = Data(contents.utf8)
+        guard FileManager.default.contents(atPath: path) != data else { return }
+        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
     }
 }

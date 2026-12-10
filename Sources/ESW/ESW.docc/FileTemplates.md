@@ -159,4 +159,8 @@ swift run ESWCompilerCLI --batch --root Sources/App \
 For annotated views, pass their Swift files with `--view-source`; the build plugin
 does this for the target automatically. `--hesw` selects HTML mode
 for single-file input with a different extension; batches infer syntax from each
-filename. Output files are written atomically after successful generation.
+filename. Output files are written atomically after successful generation, and
+left untouched when their contents would not change, so Swift does not compile
+them again. `--cache <file>` keeps what each view source declares between runs;
+a source is parsed again when its size or modification time changes. The build
+plugin passes it for the target automatically.
