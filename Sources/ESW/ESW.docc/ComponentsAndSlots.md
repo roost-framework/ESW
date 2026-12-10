@@ -28,6 +28,9 @@ expressions, and bare attributes pass `true`. Qualified tags such as
 
 Give parameters defaults when callers may omit them.
 
+A parameter that only the template uses looks unused to SwiftFormat, which renames it
+to `_`. <doc:Troubleshooting> shows how to guard it.
+
 ### Argument order
 
 In file templates compiled by `ESWBuildPlugin` or `ESWCompilerCLI` with

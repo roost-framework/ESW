@@ -7,7 +7,10 @@ Resolve common template, build, and editor problems.
 ### A variable disappears after saving Swift
 
 Some formatters consider a parameter unused when its only references occur inside
-a template string. Guard that declaration when using SwiftFormat:
+a template string. SwiftFormat's `unusedArguments` rule then rewrites `content:` as
+`content _:` and `_ count:` as `_:`, and the build fails with "cannot find 'content' in
+scope" inside the macro expansion. When the label survives, as in `content _:`, the
+macro adds a warning that names it. Guard that declaration when using SwiftFormat:
 
 ```swift
 // swiftformat:disable:next unusedArguments
@@ -15,6 +18,9 @@ func render(_ count: Int) -> ESWLiveRender {
     #live("<p>{count}</p>")
 }
 ```
+
+To guard a whole file, such as one that holds components, start it with
+`// swiftformat:disable unusedArguments`.
 
 For file templates, an `@ESWTemplate` view keeps its properties in ordinary Swift.
 

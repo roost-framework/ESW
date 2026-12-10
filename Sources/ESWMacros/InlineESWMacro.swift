@@ -1,3 +1,4 @@
+import SwiftDiagnostics
 import SwiftSyntax
 import SwiftSyntaxMacros
 import SwiftParser
@@ -41,7 +42,38 @@ public struct InlineESWMacro: ExpressionMacro {
         guard let source = lit.representedLiteralValue else {
             throw ESWMacroError("Invalid template string literal")
         }
-        let expression = try compileExpression(source: source, syntax: syntax, live: live)
-        return "\(raw: expression)"
+        let expansion: ExprSyntax = "\(raw: try compileExpression(source: source, syntax: syntax, live: live))"
+        explainRenamedParameters(used: expansion, by: node, in: context)
+        return expansion
     }
+
+    /// A formatter can take a parameter that only the template uses for an unused one and name
+    /// it `_`: SwiftFormat's `unusedArguments` rule turns `content:` into `content _:`. Swift then
+    /// reports only "cannot find 'content' in scope" inside the expansion, so say what happened.
+    private static func explainRenamedParameters(
+        used expansion: ExprSyntax, by node: some FreestandingMacroExpansionSyntax, in context: some MacroExpansionContext
+    ) {
+        let labels = context.lexicalContext.compactMap { $0.as(FunctionDeclSyntax.self) }
+            .flatMap(\.signature.parameterClause.parameters)
+            .filter { $0.secondName?.tokenKind == .wildcard }.map(\.firstName.text)
+        guard !labels.isEmpty else { return }
+        // `post.content` names a member, not the parameter.
+        let used = Set(expansion.tokens(viewMode: .sourceAccurate).compactMap { token in
+            token.parent.flatMap { $0.as(DeclReferenceExprSyntax.self) }
+                .flatMap { $0.keyPathInParent == \MemberAccessExprSyntax.declName ? nil : token.text }
+        })
+        for label in labels where used.contains(label) {
+            context.diagnose(Diagnostic(node: node, message: RenamedParameter(label: label)))
+        }
+    }
+}
+
+private struct RenamedParameter: DiagnosticMessage {
+    let label: String
+    var message: String {
+        "'\(label)' is only the argument label of a parameter named '_', so the template cannot use it; "
+            + "a formatter such as SwiftFormat (unusedArguments) may have renamed the parameter"
+    }
+    var diagnosticID: MessageID { MessageID(domain: "ESWMacros", id: "renamedParameter") }
+    var severity: DiagnosticSeverity { .warning }
 }

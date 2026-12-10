@@ -128,6 +128,19 @@ struct ProbeTable: ESWComponent {
             assert expected in diagnostic, diagnostic
         print("Swift rejects wrong slot attributes, wrong row members, escaped binding scopes, and missing required slots.", flush=True)
 
+        card = probe / "card.swift"
+        for parameters, expression, renamed in (
+            ("content _: String", "content", True),
+            ("content: String", "content", False),
+            ("content _: String, post: (content: String, id: Int)", "post.content", False),  # A member, not the parameter.
+        ):
+            card.write_text('import ESW\nstruct Card: ESWComponent {\n'
+                            f'    static func render({parameters}) -> String {{ #hesw("<section>{{{expression}}}</section>") }}\n}}\n')
+            diagnostic = run(["swiftc", "-typecheck", *includes, *plugin, card], succeeds=not renamed)
+            assert ("'content' is only the argument label of a parameter named '_'" in diagnostic) == renamed, diagnostic
+            assert ("unusedArguments" in diagnostic) == renamed, diagnostic
+        print("A template that uses a parameter a formatter renamed to _ says what happened.", flush=True)
+
         leak_template = probe / "leak.hesw"
         leak_view = probe / "LeakView.swift"
         leak_output = probe / "leak-generated.swift"
