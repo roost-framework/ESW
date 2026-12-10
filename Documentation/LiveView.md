@@ -90,11 +90,11 @@ Use the `authorize` initializer closure to check access at HTTP mount and on eac
 | `esw-click="increment"` | Sends a click event; modified clicks retain browser behavior. |
 | `esw-value-id="123"` | Adds `values["id"] == ["123"]` to the click payload. |
 | `esw-submit="save"` on a form | Serializes successful fields and the submitter without navigation. |
-| `esw-change="validate"` on a form/control | Sends input/change events, debounced by 150 ms by default. |
+| `esw-change="validate"` on a form/control | Sends input/change events, debounced by 150 ms by default, with the names of the fields the user has not changed yet. |
 | `esw-debounce="300"` | Configures the change delay in milliseconds, bounded to 0–5000. |
 | `esw-ignore` | Preserves an existing element's attributes and contents during morphing. Its parent can still remove it. |
 
-Read `event.value("name")` for the first field value or `event.values["choice"]` for repeated fields. Bracketed names remain strings; this layer does not decode nested form structures. File uploads are explicitly rejected. Change events do not currently include Phoenix's `_target` metadata.
+Read `event.value("name")` for the first field value or `event.values["choice"]` for repeated fields. `event.isUsed("name")` is false while the user has not changed that field, so a view can hold back its validation error; a submit uses every field, and a field whose value the server replaces is unused again. Bracketed names remain strings; this layer does not decode nested form structures. File uploads are explicitly rejected. Change events do not currently include Phoenix's `_target` metadata.
 
 Give forms, controls, and reorderable rows stable HTML IDs. The client preserves focus, selection, and dirty control values, including blurred controls. An acknowledgement releases only edits included in that event; newer edits remain protected. A native form reset, or `client.resetForm(form)`, restores the most recently rendered server values and cancels unsent debounced changes. It does not cancel events already sent or queued. Ignored regions are appropriate for independently managed widgets, not nested live views.
 

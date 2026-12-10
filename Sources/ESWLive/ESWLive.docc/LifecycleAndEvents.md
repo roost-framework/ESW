@@ -84,8 +84,9 @@ has succeeded; a shut-down host cannot accept new mounts.
 | Remembered event outcomes | 128. |
 | Event ID and name | 128 UTF-8 bytes each; nonempty. |
 | Distinct field names / values per field | 128 each. |
+| Unused field names | 128. |
 | Field-key length | 256 UTF-8 bytes. |
-| Aggregate field keys and values | 65,536 UTF-8 bytes. |
+| Aggregate field keys, values, and unused names | 65,536 UTF-8 bytes. |
 
 An instance whose page never connects, or whose stream ends without a reconnect,
 closes after the idle timeout, so abandoned page loads do not hold host capacity

@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { checkClientDOM } from "./client.mjs";
+import { checkClientDOM, checkUnusedFields } from "./client.mjs";
 
 const launcher = fileURLToPath(new URL("../scripts/live_demo.sh", import.meta.url));
 const binDirectory = execFileSync(launcher, ["bin-path"], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
@@ -187,6 +187,7 @@ try {
   await connected();
   await count(15);
   await checkClientDOM(page);
+  await checkUnusedFields(page);
   assert.deepEqual(errors, []);
   mkdirSync(new URL("./artifacts", import.meta.url), { recursive: true });
   await page.screenshot({ path: fileURLToPath(new URL("./artifacts/live-demo.png", import.meta.url)), fullPage: true });

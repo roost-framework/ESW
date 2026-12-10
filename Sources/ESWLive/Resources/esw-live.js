@@ -15,6 +15,8 @@ export class LiveClient {
     this.keyed = Object.create(null);
     this.queue = [];
     this.dirty = new WeakMap();
+    // For each form, the names of the fields its user has changed or submitted.
+    this.used = new WeakMap();
     this.editVersion = 0;
     this.timers = new Map();
     this.disposed = false;
@@ -138,6 +140,9 @@ export class LiveClient {
       callbacks: {
         beforeNodeMorphed: (oldNode, newNode) => {
           if (oldNode instanceof Element && oldNode.hasAttribute("esw-ignore")) return false;
+          // A field whose value the server replaces starts over as unused.
+          if (oldNode.form && oldNode.name && !this.dirty.has(oldNode) && newNode.constructor === oldNode.constructor
+              && this.held(oldNode) !== this.held(newNode)) this.used.get(oldNode.form)?.delete(oldNode.name);
           if (this.dirty.has(oldNode) && "value" in oldNode) {
             if (oldNode instanceof HTMLInputElement && oldNode.type === "file") return false;
             newNode.value = oldNode.value;
@@ -188,6 +193,7 @@ export class LiveClient {
     const target = event.target;
     if (!(target instanceof Element) || target.closest("[data-esw-live]") !== this.root) return;
     this.dirty.set(target, ++this.editVersion);
+    if (target.form && target.name) this.usedNames(target.form).add(target.name);
     const element = this.binding(target, "esw-change");
     if (!element) return;
     clearTimeout(this.timers.get(element));
@@ -205,6 +211,7 @@ export class LiveClient {
     event.preventDefault();
     clearTimeout(this.timers.get(form));
     this.timers.delete(form);
+    for (const name of this.editable(form)) this.usedNames(form).add(name);
     this.formEvent(form, form.getAttribute("esw-submit"), event.submitter);
   }
 
@@ -219,16 +226,37 @@ export class LiveClient {
       (values[key] ??= []).push(value);
     }
     const edits = fields.filter(field => this.dirty.has(field)).map(field => [field, this.dirty.get(field)]);
-    this.push(name, values, edits);
+    // Lets the server keep validation errors off the fields nobody has filled in yet.
+    const unused = form ? this.editable(form).filter(field => !this.usedNames(form).has(field)) : [];
+    this.push(name, values, edits, unused);
   }
 
   fields(form) {
     return [...Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "elements").get.call(form)];
   }
 
+  /** Names of the controls a user fills in: no hidden fields and no buttons. */
+  editable(form) {
+    const controls = this.fields(form).filter(field => field.name && field.matches("input, select, textarea")
+      && !["hidden", "submit", "button", "reset", "image"].includes(field.type));
+    return [...new Set(controls.map(field => field.name))];
+  }
+
+  usedNames(form) {
+    if (!this.used.has(form)) this.used.set(form, new Set());
+    return this.used.get(form);
+  }
+
+  /** What a control holds, as one comparable string. */
+  held(control) {
+    if (control instanceof HTMLSelectElement) return [...control.selectedOptions].map(option => option.value).join("\n");
+    return control.type === "checkbox" || control.type === "radio" ? String(control.checked) : control.value;
+  }
+
   /** Discard unsubmitted edits and restore the latest committed server values. */
   resetForm(form) {
     if (form.closest("[data-esw-live]") !== this.root) return;
+    this.used.delete(form);
     for (const element of [form, ...this.fields(form)]) {
       this.dirty.delete(element);
       clearTimeout(this.timers.get(element));
@@ -237,9 +265,9 @@ export class LiveClient {
     if (this.statics) this.morph(this.statics, this.dynamics);
   }
 
-  push(name, values = {}, edits = []) {
+  push(name, values = {}, edits = [], unused = []) {
     if (this.disposed || this.expired || this.queue.length >= 64) { this.fail(new Error("Live event queue is full or closed; expired views require a reload")); return; }
-    this.queue.push({ event: { id: crypto.randomUUID(), name, values }, edits });
+    this.queue.push({ event: { id: crypto.randomUUID(), name, values, ...(unused.length ? { unused } : {}) }, edits });
     this.root.setAttribute("aria-busy", "true");
     this.drain();
   }

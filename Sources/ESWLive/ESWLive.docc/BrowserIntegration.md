@@ -68,6 +68,27 @@ focus, selection, and dirty control values. Acknowledgements release edits inclu
 in their event; newer edits stay protected. These bindings do not provide file
 uploads, nested form decoding, or Phoenix `_target` metadata.
 
+### Keep errors off fields nobody has filled in
+
+Validating a whole form on every change would show "is required" under fields the
+user has not reached yet. An `esw-change` event therefore lists those fields in
+``LiveEvent/unused``, and ``LiveEvent/isUsed(_:)`` answers for one name, like
+Phoenix's `used_input?`:
+
+```swift
+case "validate", "save":
+    var errors = validate(event.values)          // ["url": "is required", …]
+    errors = errors.filter { event.isUsed($0.key) }
+    next.form = Form(values: event.values, errors: errors)
+```
+
+- A field is used once its user changes it. Submitting a form uses every field in
+  it, so a submit lists none and shows every error.
+- A field is unused again when the server replaces its value, as when the view
+  empties the form after saving, and after a form reset.
+- Hidden fields and buttons are never listed. A box that was never checked is.
+- Events that do not come from a form list nothing.
+
 ### JavaScript access
 
 ```javascript

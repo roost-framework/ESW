@@ -67,6 +67,65 @@ export async function checkClientDOM(page) {
   console.log("PASS: checkbox/select/textarea drafts, ignored DOM, submitter, field-name collisions, newer edits, form reset");
 }
 
+// A change event names the fields the user has not changed yet, so that a view can
+// keep validation errors off them.
+export async function checkUnusedFields(page) {
+  const result = await page.evaluate(async () => {
+    const { LiveClient } = await import("/_live/assets/esw-live.js");
+    const root = document.createElement("div");
+    root.dataset.eswLive = "";
+    root.dataset.eswStream = "/_live/unused-probe/stream";
+    root.dataset.eswEvent = "/_live/unused-probe/event";
+    document.body.append(root);
+    const client = new LiveClient(root);
+    client.source.close();
+    client.status("disconnected"); // Events stay in the queue, where the test reads them.
+    const markup = (name, url) => `<form id="unused-form" esw-change="validate" esw-submit="save" esw-debounce="0">`
+      + `<input type="hidden" name="token" value="t"><input id="unused-name" name="name" value="${name}">`
+      + `<input id="unused-url" name="url" value="${url}"><input id="unused-terms" name="terms" type="checkbox">`
+      + `<button id="unused-save" type="submit" name="action" value="save">Save</button></form>`;
+    let revision = 0;
+    const render = (name, url, eventID) => client.apply({ revision: ++revision, eventID, render: { statics: [markup(name, url)], dynamics: {} } });
+    const field = id => root.querySelector(`#unused-${id}`);
+    const unused = event => event.unused ? [...event.unused].sort() : null;
+    const type = async (id, value) => {
+      field(id).value = value;
+      field(id).dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise(resolve => setTimeout(resolve, 20));
+      return unused(client.queue.pop().event);
+    };
+    const submit = (name, url) => {
+      field("form").requestSubmit(field("save"));
+      const item = client.queue.pop();
+      client.pending = item;
+      render(name, url, item.event.id);
+      client.pending = null;
+      return unused(item.event);
+    };
+    render("", "");
+    const first = await type("name", "a");
+    const second = await type("url", "h");
+    // The server answers a rejected submit with the same values: errors must stay visible.
+    const submitted = submit("a", "h");
+    const afterRejectedSubmit = await type("name", "ab");
+    // The server answers an accepted submit with an empty form: its fields start over.
+    submit("", "");
+    const afterAcceptedSubmit = await type("name", "b");
+    field("form").reset();
+    const afterReset = await type("name", "c");
+    client.dispose();
+    root.remove();
+    return { first, second, submitted, afterRejectedSubmit, afterAcceptedSubmit, afterReset };
+  });
+  assert.deepEqual(result.first, ["terms", "url"], "Hidden fields and buttons are never reported; an unchecked box is");
+  assert.deepEqual(result.second, ["terms"]);
+  assert.equal(result.submitted, null, "A submit uses every field");
+  assert.equal(result.afterRejectedSubmit, null, "Fields stay used after a submit the server answered with the same values");
+  assert.deepEqual(result.afterAcceptedSubmit, ["url"], "A field the server emptied after a submit is unused again");
+  assert.deepEqual(result.afterReset, ["terms", "url"]);
+  console.log("PASS: unused fields on change, none on submit, kept after a rejected submit, cleared by an accepted submit and by reset");
+}
+
 // Each case gets a fresh page, so sessionStorage (the reload-loop guard) starts empty.
 // Stream URLs answer 204 like a missing instance; `close` detaches them first so the
 // case expires the root itself.

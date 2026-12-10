@@ -47,24 +47,48 @@ public struct LiveEvent: Codable, Equatable, Sendable {
     public let name: String
     /// Form or event fields. Repeated names remain arrays; bracketed names stay literal.
     public let values: [String: [String]]
+    /// Names of the form's fields that the user has not changed yet, sent with `esw-change`
+    /// events so that a view can keep errors off fields nobody has filled in. Empty for a
+    /// submit, where every field counts as used, and for events that do not come from a form.
+    public let unused: Set<String>
     /// The expected current revision, or nil for an unchecked server-side event.
     public let baseRevision: Int?
 
     /// Creates an event. Session admission performs payload and revision validation.
-    public init(id: String = UUID().uuidString, name: String, values: [String: [String]] = [:], baseRevision: Int? = nil) {
+    public init(id: String = UUID().uuidString, name: String, values: [String: [String]] = [:],
+                unused: Set<String> = [], baseRevision: Int? = nil) {
         self.id = id
         self.name = name
         self.values = values
+        self.unused = unused
         self.baseRevision = baseRevision
+    }
+
+    /// A browser that still runs an older client sends no `unused` list.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try container.decode(String.self, forKey: .id),
+                  name: try container.decode(String.self, forKey: .name),
+                  values: try container.decode([String: [String]].self, forKey: .values),
+                  unused: try container.decodeIfPresent(Set<String>.self, forKey: .unused) ?? [],
+                  baseRevision: try container.decodeIfPresent(Int.self, forKey: .baseRevision))
     }
 
     /// Returns the first value for a field, or nil if it was not supplied.
     public func value(_ key: String) -> String? { values[key]?.first }
 
+    /// Whether the user has changed this field or submitted its form, so that showing
+    /// its validation error is useful.
+    public func isUsed(_ key: String) -> Bool { !unused.contains(key) }
+
     func validate() throws {
         guard !id.isEmpty, id.utf8.count <= 128, !name.isEmpty, name.utf8.count <= 128,
-              values.count <= 128 else { throw LiveError.invalidEvent }
+              values.count <= 128, unused.count <= 128 else { throw LiveError.invalidEvent }
         var size = 0
+        for key in unused {
+            guard key.utf8.count <= 256 else { throw LiveError.invalidEvent }
+            size += key.utf8.count
+        }
         for (key, entries) in values {
             guard key.utf8.count <= 256, entries.count <= 128 else { throw LiveError.invalidEvent }
             size += key.utf8.count + entries.reduce(0) { $0 + $1.utf8.count }
