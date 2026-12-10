@@ -162,5 +162,7 @@ for single-file input with a different extension; batches infer syntax from each
 filename. Output files are written atomically after successful generation, and
 left untouched when their contents would not change, so Swift does not compile
 them again. `--cache <file>` keeps what each view source declares between runs;
-a source is parsed again when its size or modification time changes. The build
-plugin passes it for the target automatically.
+a source is parsed again when its size or modification time changes. A batch
+given one `--output` per template, in the same order, followed by one for
+`ESWStyles` writes a file per template. The build plugin does both for the
+target, so editing a template makes Swift compile only that template again.

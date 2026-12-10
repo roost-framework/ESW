@@ -379,7 +379,7 @@ var isAdmin: Bool = false
 <% } %>
 ```
 
-Imports belong to the generated Swift file. Inline macros use imports from their enclosing Swift source. Older templates declaring exactly `Connection` without any explicit import retain the Nexus import for compatibility; other type names do not cause inferred imports.
+Imports belong to the generated Swift file. The build plugin also gives each template the imports of the target's other templates, as when they all shared one generated file. Inline macros use imports from their enclosing Swift source. Older templates declaring exactly `Connection` without any explicit import retain the Nexus import for compatibility; other type names do not cause inferred imports.
 
 ### Control Flow
 
@@ -705,9 +705,11 @@ Use `--hesw` to opt into HTML mode for a file with a different extension. A batc
 swift run ESWCompilerCLI --batch --root Sources/App --output /tmp/ESWTemplates.swift Sources/App/Views/users/index.hesw Sources/App/Views/posts/index.esw
 ```
 
-The plugin regenerates one Swift file for the target when a template changes. Generation is atomic: parsing or name-collision errors leave the previous output intact.
+Pass one `--output` per template, in the same order, followed by one for `ESWStyles`, to write a file per template as the plugin does.
 
-Generation also reruns when a Swift source of the target changes, because typed views and component signatures come from those sources. Only the changed sources are parsed again, and output that comes out identical is not rewritten, so Swift does not compile it again.
+The plugin generates one Swift file per template, plus one for `ESWStyles`, so editing a template makes Swift compile only that template again. Generation is atomic: parsing or name-collision errors leave the previous output intact.
+
+Generation also reruns when a Swift source of the target changes, because typed views and component signatures come from those sources. Only the changed sources are parsed again, and a file that comes out identical is not rewritten, so Swift does not compile it again.
 
 ---
 

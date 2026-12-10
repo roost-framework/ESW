@@ -18,6 +18,15 @@ public struct TemplateSource: Sendable {
     }
 }
 
+/// One Swift file generated from a batch of templates.
+public struct GeneratedFile: Sendable {
+    /// The ``TemplateSource/sourceFile`` of the template this file renders, or nil for
+    /// the file that declares `ESWStyles`.
+    public let sourceFile: String?
+    /// The file's complete Swift source.
+    public let swift: String
+}
+
 /// A human-readable error for template naming, batching, or view validation.
 public struct ESWTemplateError: Error, Sendable, CustomStringConvertible {
     /// The diagnostic text, including source location when available.
@@ -42,6 +51,33 @@ public struct ESWTemplateError: Error, Sendable, CustomStringConvertible {
 /// - Throws: A naming collision or a diagnostic from an individual template.
 public func compileTemplates(_ templates: [TemplateSource], emitSourceLocations: Bool = true,
                              components: ComponentSignatures = .init()) throws -> String {
+    let batch = try compileBatch(templates, emitSourceLocations: emitSourceLocations, components: components)
+    return (batch.renderers.map(\.swift) + [batch.stylesheet]).joined(separator: "\n")
+}
+
+/// Compiles a target as one Swift file per template and one for `ESWStyles`, so that
+/// editing a template changes one file and Swift compiles only that one again.
+///
+/// Names are checked as in ``compileTemplates(_:emitSourceLocations:components:)``, and
+/// nothing is returned unless every template compiles. Files follow the templates'
+/// logical-name order, with the `ESWStyles` file last. Each file also imports what the
+/// other templates import: sharing one file let a template use another's imports, and
+/// existing templates may depend on that.
+/// - Throws: A naming collision or a diagnostic from an individual template.
+public func compileTemplateFiles(_ templates: [TemplateSource], emitSourceLocations: Bool = true,
+                                 components: ComponentSignatures = .init()) throws -> [GeneratedFile] {
+    let batch = try compileBatch(templates, emitSourceLocations: emitSourceLocations, components: components)
+    var shared: [String] = []
+    for line in batch.renderers.flatMap(\.imports) where !shared.contains(line) { shared.append(line) }
+    return batch.renderers.map { renderer in
+        let others = shared.filter { !renderer.imports.contains($0) }
+        let imports = others.isEmpty ? "" : "\n// Imported by other templates of this target.\n" + others.joined(separator: "\n") + "\n"
+        return GeneratedFile(sourceFile: renderer.sourceFile, swift: renderer.swift + imports)
+    } + [GeneratedFile(sourceFile: nil, swift: batch.stylesheet + "\n")]
+}
+
+private func compileBatch(_ templates: [TemplateSource], emitSourceLocations: Bool, components: ComponentSignatures) throws
+    -> (renderers: [(sourceFile: String, swift: String, imports: [String])], stylesheet: String) {
     let sorted = templates.sorted { $0.name < $1.name }
     var names: [String: String] = [:]
     for template in sorted {
@@ -58,14 +94,14 @@ public func compileTemplates(_ templates: [TemplateSource], emitSourceLocations:
     }
     var styles: [String] = []
     let renderers = try sorted.map { template in
-        let (swift, css) = try compileWithStyles(source: template.source, filename: template.name, sourceFile: template.sourceFile,
-                                                 emitSourceLocations: emitSourceLocations, view: template.view,
-                                                 components: components)
+        let (swift, css, imports) = try compileWithStyles(source: template.source, filename: template.name, sourceFile: template.sourceFile,
+                                                          emitSourceLocations: emitSourceLocations, view: template.view,
+                                                          components: components)
         if !css.isEmpty {
             let name = template.name.replacing("*/", with: "* /")
             styles.append("/* \(name) */\n@scope ([data-esw=\"\(Naming.scopeID(for: template.name))\"]) to ([data-esw]) {\n\(css.joined(separator: "\n"))\n}")
         }
-        return swift
+        return (template.sourceFile, swift, imports)
     }
     let stylesheet = """
     /// CSS from this target's `<style :scoped>` blocks, scoped with `@scope` to each template's elements.
@@ -73,5 +109,5 @@ public func compileTemplates(_ templates: [TemplateSource], emitSourceLocations:
         public static let css = \(CodeGenerator.rawStringLiteral(styles.joined(separator: "\n\n")))
     }
     """
-    return (renderers + [stylesheet]).joined(separator: "\n")
+    return (renderers, stylesheet)
 }

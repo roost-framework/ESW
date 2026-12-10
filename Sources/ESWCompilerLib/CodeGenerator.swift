@@ -56,6 +56,17 @@ public struct CodeGenerator {
         return lines.joined(separator: "\n")
     }
 
+    /// The generated file's import statements, `import ESW` first.
+    var importLines: [String] {
+        var lines = ["import ESW"] + imports.filter { $0 != "import ESW" }
+        // Compatibility for existing Peregrine generators. Explicit imports
+        // take precedence; arbitrary type names never select a framework.
+        if imports.isEmpty, parameters.contains(where: { $0.type == "Connection" }) {
+            lines.append("import Nexus")
+        }
+        return lines
+    }
+
     /// Emits imports and a named renderer, or an extension for a supplied typed view.
     public func generate() -> String {
         var lines: [String] = []
@@ -64,15 +75,7 @@ public struct CodeGenerator {
         lines.append("// Source: \(sourceFile)")
         lines.append("")
 
-        lines.append("import ESW")
-
-        lines.append(contentsOf: imports.filter { $0 != "import ESW" })
-        // Compatibility for existing Peregrine generators. Explicit imports
-        // take precedence; arbitrary type names never select a framework.
-        if imports.isEmpty, parameters.contains(where: { $0.type == "Connection" }) {
-            lines.append("import Nexus")
-        }
-
+        lines.append(contentsOf: importLines)
         lines.append("")
 
         if let view {

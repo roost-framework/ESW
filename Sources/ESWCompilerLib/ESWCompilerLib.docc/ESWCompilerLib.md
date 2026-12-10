@@ -21,7 +21,9 @@ and source locations remain consistent.
 - ``compile(source:filename:sourceFile:emitSourceLocations:syntax:view:components:)``
 - ``compileExpression(source:sourceFile:syntax:live:)``
 - ``compileTemplates(_:emitSourceLocations:components:)``
+- ``compileTemplateFiles(_:emitSourceLocations:components:)``
 - ``TemplateSource``
+- ``GeneratedFile``
 - ``TemplateView``
 - ``TemplateSyntax``
 - ``ComponentSignatures``

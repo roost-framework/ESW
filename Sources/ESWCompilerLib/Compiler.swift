@@ -25,23 +25,23 @@ public func compile(
     view: TemplateView? = nil,
     components: ComponentSignatures = .init()
 ) throws -> String {
-    let (swift, styles) = try compileWithStyles(source: source, filename: filename, sourceFile: sourceFile,
-                                                emitSourceLocations: emitSourceLocations, syntax: syntax, view: view,
-                                                components: components)
+    let (swift, styles, _) = try compileWithStyles(source: source, filename: filename, sourceFile: sourceFile,
+                                                   emitSourceLocations: emitSourceLocations, syntax: syntax, view: view,
+                                                   components: components)
     guard styles.isEmpty else {
         throw ESWTemplateError("\(sourceFile):1:1: error: <style :scoped> needs batch compilation; use ESWBuildPlugin or compileTemplates(_:emitSourceLocations:)")
     }
     return swift
 }
 
-/// Generates a renderer and returns the CSS of its `<style :scoped>` blocks.
+/// Generates a renderer and returns the CSS of its `<style :scoped>` blocks and its import statements.
 func compileWithStyles(source: String, filename: String, sourceFile: String, emitSourceLocations: Bool,
                        syntax: TemplateSyntax? = nil, view: TemplateView? = nil,
-                       components: ComponentSignatures = .init()) throws -> (swift: String, styles: [String]) {
+                       components: ComponentSignatures = .init()) throws -> (swift: String, styles: [String], imports: [String]) {
     let (generator, styles) = try generator(source: source, filename: filename, sourceFile: sourceFile,
                                             emitSourceLocations: emitSourceLocations, syntax: syntax, view: view,
                                             scope: Naming.scopeID(for: filename), components: components)
-    return (generator.generate(), styles)
+    return (generator.generate(), styles, generator.importLines)
 }
 
 /// Generates an immediately invoked Swift closure expression for macro expansion.

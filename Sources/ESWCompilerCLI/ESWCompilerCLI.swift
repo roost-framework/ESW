@@ -44,19 +44,27 @@ struct ESWCompilerCLI {
                                       sourceFile: path, view: view)
             }
             let components = ComponentSignatures(merging: scans.sources.values.map(\.signatures))
-            let result: String
-            if options.batch {
-                result = try compileTemplates(templates, emitSourceLocations: options.sourceLocations, components: components)
+            if options.outputs.count > 1 {
+                let files = try compileTemplateFiles(templates, emitSourceLocations: options.sourceLocations, components: components)
+                let outputs = Dictionary(zip(options.inputs, options.outputs)) { first, _ in first }
+                for file in files {
+                    try write(file.swift, to: file.sourceFile.flatMap { outputs[$0] } ?? options.outputs[options.inputs.count])
+                }
             } else {
-                let template = templates[0]
-                result = try compile(source: template.source, filename: template.name, sourceFile: template.sourceFile,
-                                     emitSourceLocations: options.sourceLocations, syntax: options.syntax, view: template.view,
-                                     components: components)
-            }
-            if let output = options.output {
-                try write(result, to: output)
-            } else {
-                print(result, terminator: "")
+                let result: String
+                if options.batch {
+                    result = try compileTemplates(templates, emitSourceLocations: options.sourceLocations, components: components)
+                } else {
+                    let template = templates[0]
+                    result = try compile(source: template.source, filename: template.name, sourceFile: template.sourceFile,
+                                         emitSourceLocations: options.sourceLocations, syntax: options.syntax, view: template.view,
+                                         components: components)
+                }
+                if let output = options.outputs.first {
+                    try write(result, to: output)
+                } else {
+                    print(result, terminator: "")
+                }
             }
             if let cache = options.cache { scans.save(to: cache) }
         } catch {

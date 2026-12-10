@@ -91,6 +91,23 @@ def main():
         assert tone_first in ordered.read_text(), "A source with a new modification time must be parsed again"
         print("Identical output is left alone, and unchanged sources are not parsed again.", flush=True)
 
+        alpha, beta = probe / "alpha.esw", probe / "beta.esw"
+        alpha.write_text("<p>Alpha</p>")
+        beta.write_text("<p>Beta</p>")
+        files = [probe / "alpha-generated.swift", probe / "beta-generated.swift", probe / "styles-generated.swift"]
+        split = [compiler, "--batch", "--root", probe, alpha, beta] + [arg for file in files for arg in ("--output", file)]
+        run(split)
+        assert "func renderAlpha(" in files[0].read_text() and "renderBeta" not in files[0].read_text()
+        assert "func renderBeta(" in files[1].read_text() and "enum ESWStyles" in files[2].read_text()
+        stamps = [file.stat().st_mtime_ns for file in files]
+        beta.write_text("<p>Beta, edited</p>")
+        run(split)
+        assert [file.stat().st_mtime_ns != stamp for file, stamp in zip(files, stamps)] == [False, True, False], \
+            "Editing one template must rewrite only its file"
+        diagnostic = run(split[:-2], succeeds=False)
+        assert "one --output for each template" in diagnostic, diagnostic
+        print("A batch writes one file per template and rewrites only the edited template's file.", flush=True)
+
         prefix = """import ESW
 struct Row { let name: String }
 struct Attributes { let count: Int }
@@ -188,9 +205,12 @@ struct ProbeTable: ESWComponent {
     original = template.read_bytes()
     marker = "ESW_INCREMENTAL_PROBE_7DADF281"
     modified = original + f"\n<p>{marker}</p>\n".encode()
+    before = generated()
     try:
         template.write_bytes(modified)
         run(["swift", "run", "--disable-sandbox", "App", marker], cwd=fixture)
+        changed = [file.name for file, stamp in generated().items() if before.get(file) != stamp]
+        assert changed == ["Views+posts+index.esw.swift"], f"Editing one template must regenerate only its file: {changed}"
     finally:
         if template.read_bytes() != modified:
             raise RuntimeError("The incremental probe template changed concurrently; refusing to overwrite it")
@@ -213,9 +233,8 @@ struct ProbeTable: ESWComponent {
         companion.write_bytes(modified_companion)
         companion_changed = True
         run(["swift", "run", "--disable-sandbox", "App", "--typed-template", marker], cwd=fixture)
-        outputs = list((fixture / ".build/plugins/outputs").rglob("ESWTemplates.swift"))
         assert any("extension RegistrationView {\n    public func render()" in path.read_text()
-                   for path in outputs), "A view-source-only edit must regenerate the method visibility"
+                   for path in generated()), "A view-source-only edit must regenerate the method visibility"
     finally:
         if typed_template.read_bytes() != modified_template:
             raise RuntimeError("Typed template changed concurrently; refusing to overwrite it")

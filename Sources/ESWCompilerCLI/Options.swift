@@ -6,12 +6,14 @@ struct Options {
     Usage: ESWCompilerCLI <input.esw|input.hesw> [--output <file.swift>] [--source-location] [--hesw]
            ESWCompilerCLI --batch --root <target-directory> --output <file.swift> <templates...>
 
+    A batch with one --output for each template, in the same order, followed by one for ESWStyles
+    writes a file per template, so that editing a template changes only its file.
     Pass --view-source <file.swift> for each source containing @ESWTemplate views.
     Pass --cache <file> to keep what each view source declares between runs.
     """
     var inputs: [String] = []
     var viewSources: [String] = []
-    var output: String?
+    var outputs: [String] = []
     var cache: String?
     var root: String?
     var sourceLocations = false
@@ -29,7 +31,7 @@ struct Options {
                     throw ESWTemplateError("error: \(argument) requires a path")
                 }
                 index += 1
-                if argument == "--output" { output = arguments[index] }
+                if argument == "--output" { outputs.append(arguments[index]) }
                 else if argument == "--view-source" { viewSources.append(arguments[index]) }
                 else if argument == "--cache" { cache = arguments[index] }
                 else { root = arguments[index] }
@@ -51,6 +53,9 @@ struct Options {
         }
         guard !batch || syntax == nil else {
             throw ESWTemplateError("error: --batch selects syntax by file extension; --hesw is for single-file compilation")
+        }
+        guard outputs.count <= 1 || (batch && outputs.count == inputs.count + 1) else {
+            throw ESWTemplateError("error: supply one --output, or with --batch one --output for each template followed by one for ESWStyles")
         }
     }
 

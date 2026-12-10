@@ -1,3 +1,4 @@
+import Foundation
 import PackagePlugin
 
 @main
@@ -12,16 +13,26 @@ struct ESWBuildPlugin: BuildToolPlugin {
         }.sorted { $0.path < $1.path }
         guard !templates.isEmpty || !viewSources.isEmpty else { return [] }
         let tool = try context.tool(named: "ESWCompilerCLI")
-        let output = context.pluginWorkDirectoryURL.appending(path: "ESWTemplates.swift")
+        let directory = context.pluginWorkDirectoryURL
+        // One file per template, so that editing a template makes Swift compile only that one again.
+        // File names must be unique in a module, so each is the template's path under the target
+        // with "/" written as "+". A literal "+" or "=" gets a leading "=" to keep names distinct.
+        let root = target.directoryURL.path
+        let outputs = templates.map { template in
+            let path = template.path.hasPrefix(root + "/") ? String(template.path.dropFirst(root.count + 1)) : template.path
+            let name = path.replacingOccurrences(of: "=", with: "==").replacingOccurrences(of: "+", with: "=+")
+                .replacingOccurrences(of: "/", with: "+")
+            return directory.appending(path: name + ".swift")
+        } + [directory.appending(path: "ESWStyles.swift")]
         return [.buildCommand(
             displayName: "Compiling ESW templates for \(target.name)",
             executable: tool.url,
-            arguments: ["--batch", "--root", target.directoryURL.path,
-                        "--output", output.path, "--source-location",
-                        "--cache", context.pluginWorkDirectoryURL.appending(path: "ESWSources.json").path]
+            arguments: ["--batch", "--root", root, "--source-location",
+                        "--cache", directory.appending(path: "ESWSources.json").path]
+                + outputs.flatMap { ["--output", $0.path] }
                 + viewSources.flatMap { ["--view-source", $0.path] } + templates.map(\.path),
             inputFiles: templates + viewSources,
-            outputFiles: [output]
+            outputFiles: outputs
         )]
     }
 }

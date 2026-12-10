@@ -54,8 +54,12 @@ returning output. Paths may not contain `.` or `..` components. Use names relati
 to a chosen template root, preserving subdirectories to avoid flat-name collisions.
 
 The function returns a string and performs no I/O. Write the result atomically
-after success if a failed build must retain its previous output. This is how the
-CLI and build plugin use the compiler.
+after success if a failed build must retain its previous output.
+
+``compileTemplateFiles(_:emitSourceLocations:components:)`` applies the same checks
+and returns one ``GeneratedFile`` per template plus one for `ESWStyles`. The build
+plugin uses it and rewrites only the files whose contents changed, so editing a
+template makes Swift compile only that template again.
 
 ### Supply a typed view
 
