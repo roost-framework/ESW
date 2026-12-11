@@ -42,6 +42,13 @@ func compileWithStyles(source: String, filename: String, sourceFile: String, emi
                                             emitSourceLocations: emitSourceLocations, syntax: syntax, view: view,
                                             scope: Naming.scopeID(for: filename), components: components)
     var swift = generator.generate()
+    if filename.hasSuffix(".live.esw") {
+        // Only `.live.hesw` is live, so this one renders a String and the error shows up where a
+        // live view returns it, far from the file's name.
+        let base = String(filename.split(separator: "/").last ?? Substring(filename)).dropLast("esw".count)
+        swift += "\n" + warningDirective(file: sourceFile, line: 1, message: "'\(filename)' is a text template, so it renders a String:"
+            + " only .live.hesw templates are live. Rename it to \(base)hesw.") + "\n"
+    }
     if view == nil, let warning = try undeclaredNamesWarning(source: source, filename: filename, sourceFile: sourceFile,
                                                              syntax: syntax ?? TemplateSyntax(path: filename)) {
         swift += "\n" + warning + "\n"
@@ -61,8 +68,13 @@ private func undeclaredNamesWarning(source: String, filename: String, sourceFile
     let message = "'\(filename)' uses \(list), but no @ESWTemplate view names it and it has no <%! %> header, so it compiles"
         + " as a function without parameters. Name it from a view with @ESWTemplate, or declare its inputs in a header"
         + " such as <%! var \(names[0]): \(names[0].prefix(1).uppercased() + names[0].dropFirst()) %>."
-    return """
-    #sourceLocation(file: \(String(reflecting: metadata.file)), line: \(metadata.line))
+    return warningDirective(file: metadata.file, line: metadata.line, message: message)
+}
+
+/// A `#warning` that the build reports at a line of a template.
+private func warningDirective(file: String, line: Int, message: String) -> String {
+    """
+    #sourceLocation(file: \(String(reflecting: file)), line: \(line))
     #warning("\(message.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"").replacing("\n", with: " "))")
     #sourceLocation()
     """

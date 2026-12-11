@@ -33,6 +33,20 @@ struct TemplateFilesTests {
         #expect(!files[2].swift.contains("import Foundation"))
     }
 
+    /// Only `.live.hesw` is live: `.live` before another extension changes nothing.
+    @Test func aLiveNameWithTheTextExtensionWarns() throws {
+        let files = try compileTemplateFiles([
+            TemplateSource(name: "monitors/show.live.esw", source: "<p><%= monitor %></p>", sourceFile: "Views/monitors/show.live.esw"),
+            TemplateSource(name: "monitors/index.live.hesw", source: "<%! var count: Int %><p>{count}</p>", sourceFile: "Views/monitors/index.live.hesw"),
+        ])
+        #expect(files[1].swift.contains("""
+            #sourceLocation(file: "Views/monitors/show.live.esw", line: 1)
+            #warning("'monitors/show.live.esw' is a text template, so it renders a String: only .live.hesw templates are live. Rename it to show.live.hesw.")
+            #sourceLocation()
+            """))
+        #expect(!files[0].swift.contains("#warning"))
+    }
+
     @Test func collisionsAreRejectedBeforeAnyFileIsReturned() {
         #expect(throws: ESWTemplateError.self) {
             try compileTemplateFiles([

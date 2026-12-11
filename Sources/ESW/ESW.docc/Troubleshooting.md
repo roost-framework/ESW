@@ -35,6 +35,13 @@ a warning on the line of the first name it uses: name the template from its view
 `<%! var monitor: Monitor %>`. A template that deliberately uses only global names can
 start with an empty `<%! %>` header to silence the warning.
 
+### A live template renders a String
+
+Only `.live.hesw` templates are live. A template named `show.live.esw` is a text
+template, so its `render()` returns `String`, and the error appears where a live view
+returns it as `ESWLiveRender`. The build warns on the template's first line; rename it
+to `show.live.hesw`.
+
 ### Editing a template does not rebuild it
 
 Use `ESWBuildPlugin` for file templates. It declares templates and Swift view files as
