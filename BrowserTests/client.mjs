@@ -235,6 +235,34 @@ export async function checkExpiryReload(browser, url) {
   console.log("PASS: expiry reloads once, keeps dirty drafts, avoids loops, waits while hidden, honours preventDefault and teardown, one reload for two roots");
 }
 
+// An update's title becomes the document's; an update without one keeps it.
+export async function checkTitle(page) {
+  const titles = await page.evaluate(async () => {
+    const { LiveClient } = await import("/_live/assets/esw-live.js");
+    const root = document.createElement("div");
+    root.dataset.eswLive = "";
+    root.dataset.eswStream = "/_live/title-probe/stream";
+    root.dataset.eswEvent = "/_live/title-probe/event";
+    document.body.append(root);
+    const client = new LiveClient(root);
+    client.source.close();
+    const original = document.title;
+    document.title = "Served";
+    client.apply({ revision: 1, render: { statics: ["<p>0</p>"], dynamics: {} }, title: "0 items" });
+    const snapshot = document.title;
+    client.apply({ revision: 2, baseRevision: 1, render: { dynamics: {} }, title: "1 items" });
+    const patched = document.title;
+    client.apply({ revision: 3, baseRevision: 2, render: { dynamics: {} } });
+    const untitled = document.title;
+    client.dispose();
+    root.remove();
+    document.title = original;
+    return [snapshot, patched, untitled];
+  });
+  assert.deepEqual(titles, ["0 items", "1 items", "1 items"]);
+  console.log("PASS: an update's title sets the document's, one without keeps it");
+}
+
 // esw-patch links and back/forward change the URL and send it to the server without
 // loading a page; a navigation in an update changes the URL as the server asks.
 export async function checkNavigation(page) {

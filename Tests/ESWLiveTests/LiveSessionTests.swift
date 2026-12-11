@@ -1,3 +1,4 @@
+import Foundation
 import ESWLive
 import Testing
 
@@ -9,6 +10,17 @@ private struct Counter: Interactive {
         return event.name == "noop" ? state : state + 1
     }
     func render(_ state: Int) -> ESWLiveRender { #live("<p>{state}</p>") }
+}
+
+/// A counter whose page title names its count.
+private struct TitledCounter: Interactive {
+    func mount(_ context: LiveContext) async throws -> Int { 0 }
+    func handleEvent(_ event: LiveEvent, state: Int) async throws -> Int {
+        if event.name == "fail" { throw LiveError.invalidEvent }
+        return state + 1
+    }
+    func render(_ state: Int) -> ESWLiveRender { #live("<p>{state}</p>") }
+    func title(_ state: Int) -> String? { "\(state) items" }
 }
 
 private actor Signal {
@@ -53,6 +65,27 @@ private func eventually(_ condition: () async -> Bool) async throws -> Bool {
 
 @Suite("Live session lifecycle")
 struct LiveSessionTests {
+    @Test func everyUpdateCarriesTheTitleOfItsState() async throws {
+        let host = LiveHost(TitledCounter())
+        let mount = try await host.mount(owner: "ada")
+        #expect(mount.title == "0 items")
+        let snapshot = try await host.subscribe(mount.id, owner: "ada")
+        var updates = snapshot.makeAsyncIterator()
+        #expect(await updates.next()?.title == "0 items")
+        let added = try await host.handle(mount.id, owner: "ada", event: LiveEvent(id: "a", name: "add", baseRevision: 1))
+        #expect(added.title == "1 items")
+        let failed = LiveEvent(id: "f", name: "fail", baseRevision: 2)
+        await #expect(throws: LiveError.invalidEvent) { try await host.handle(mount.id, owner: "ada", event: failed) }
+
+        // Without a title, the update leaves it out, and the browser keeps the page's.
+        let untitled = try await LiveSession(view: Counter())
+        let update = try await untitled.connect()
+        let sessionTitle = await untitled.title
+        #expect(update.title == nil && sessionTitle == nil)
+        let json = String(decoding: try JSONEncoder().encode(update), as: UTF8.self)
+        #expect(!json.contains("title"))
+    }
+
     @Test func failedHandlersAreNotRepeatedOnRetryOrAfterEviction() async throws {
         let session = try await LiveSession(view: Counter())
         _ = try await session.connect()

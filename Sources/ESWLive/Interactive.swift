@@ -20,10 +20,16 @@ public protocol Interactive: Sendable {
     func handleParams(_ location: LiveLocation, state: State) async throws -> State
     /// Synchronously renders state, usually with the ESW `#live` macro.
     func render(_ state: State) -> ESWLiveRender
+    /// The page's title for this state, like Phoenix's `page_title`. Every update
+    /// carries it, and the browser sets `document.title` to it. Default: `nil`,
+    /// which leaves the title as the page was served.
+    func title(_ state: State) -> String?
 }
 
 extension Interactive {
     public func handleParams(_ location: LiveLocation, state: State) async throws -> State { state }
+
+    public func title(_ state: State) -> String? { nil }
 }
 
 @available(*, deprecated, renamed: "Interactive")
@@ -145,6 +151,9 @@ public struct LiveUpdate: Codable, Equatable, Sendable {
     public let eventID: String?
     /// A URL change the view asked for while handling the event, or nil.
     public internal(set) var navigation: LiveNavigation? = nil
+    /// The view's ``Interactive/title(_:)`` for the state after this update, or
+    /// nil to leave the page's title unchanged.
+    public internal(set) var title: String? = nil
 }
 
 /// The opaque instance ID and initial render returned by a host mount.
@@ -153,4 +162,7 @@ public struct LiveMount: Sendable {
     public let id: String
     /// The disconnected initial render, suitable for the first HTTP response.
     public let render: ESWLiveRender
+    /// The view's ``Interactive/title(_:)`` for the initial state, for the first
+    /// HTTP response's `<title>`, or nil.
+    public internal(set) var title: String? = nil
 }

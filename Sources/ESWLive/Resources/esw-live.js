@@ -163,6 +163,7 @@ export class LiveClient {
     this.keyed = keyed;
     this.revision = update.revision;
     this.root.dataset.eswRevision = String(this.revision);
+    if (typeof update.title === "string" && document.title !== update.title) document.title = update.title;
     this.root.dispatchEvent(new CustomEvent("esw:update", { detail: update }));
     this.follow(update);
     return true;

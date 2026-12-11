@@ -67,6 +67,7 @@ public actor LiveHost<View: Interactive> {
         defer { pendingMounts.removeValue(forKey: reservation) }
         let session = try await LiveSession(view: view, context: context)
         let render = await session.snapshot
+        let title = await session.title
         guard !Task.isCancelled, pendingMounts[reservation]?.valid == true, !closed else {
             await session.close()
             try Task.checkCancellation()
@@ -82,7 +83,7 @@ public actor LiveHost<View: Interactive> {
         entries[id] = Entry(owner: owner, sequence: mounted, session: session, expiry: expiry)
         // A no-op if invalidation or shutdown closes the session during this call.
         await session.expireWhenIdle(after: idleTimeout) { [weak self] in Task { await self?.expire(id) } }
-        return LiveMount(id: id, render: render)
+        return LiveMount(id: id, render: render, title: title)
     }
 
     /// Checks ownership and opens a stream beginning with a complete snapshot.

@@ -147,6 +147,20 @@ same view renders. A plain link loads its page as usual. To leave the view after
 event, such as a save, call ``LiveNavigation/redirect(to:)``. Both accept only a
 path on the same site, so a `return_to` parameter cannot send the user elsewhere.
 
+### Set the page title
+
+A view whose title depends on its state, such as the record it shows, returns it
+from ``Interactive/title(_:)``, like Phoenix's `page_title`:
+
+```swift
+func title(_ state: State) -> String? { state.monitor.name }
+```
+
+The adapter puts ``LiveMount/title`` in the first response's `<title>`. Every
+update then carries the title of its state, and the client sets `document.title`
+to it, so the tab follows a rename or a patch to another record. A view that
+returns `nil`, the default, keeps the title the page was served with.
+
 ### JavaScript access
 
 ```javascript

@@ -47,6 +47,8 @@ public actor LiveSession<View: Interactive> {
     public var html: String { rendered.html }
     /// The structured render of the latest committed state.
     public var snapshot: ESWLiveRender { rendered }
+    /// The view's ``Interactive/title(_:)`` for the latest committed state.
+    public var title: String? { view.title(state) }
     /// The number of open subscribers. A new subscription replaces the previous one.
     public var subscriberCount: Int { subscribers.count }
 
@@ -171,7 +173,7 @@ public actor LiveSession<View: Interactive> {
             let nextRender = view.render(next)
             let update = LiveUpdate(revision: revision + 1, baseRevision: revision,
                                     render: rendered.diff(to: nextRender), eventID: event.id,
-                                    navigation: navigation.value)
+                                    navigation: navigation.value, title: view.title(next))
             state = next
             rendered = nextRender
             revision += 1
@@ -204,7 +206,7 @@ public actor LiveSession<View: Interactive> {
     }
 
     private func currentUpdate() -> LiveUpdate {
-        LiveUpdate(revision: revision, baseRevision: nil, render: rendered.snapshot, eventID: nil)
+        LiveUpdate(revision: revision, baseRevision: nil, render: rendered.snapshot, eventID: nil, title: view.title(state))
     }
 
     private func publish(_ update: LiveUpdate) {
