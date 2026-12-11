@@ -307,3 +307,157 @@ export async function checkNavigation(page) {
   assert.deepEqual(result.refused, ["/items?page=8", 1], "a URL on another site is refused");
   console.log("PASS: esw-patch push and replace, modified and foreign clicks, back/forward, fragments, server patch, replace, redirect");
 }
+
+// Opens a live root on a client whose events stay in its queue, where a test reads them.
+async function queuedClient(page, id, markup) {
+  await page.evaluate(async ([id, markup]) => {
+    const { LiveClient } = await import("/_live/assets/esw-live.js");
+    const root = document.createElement("div");
+    root.dataset.eswLive = "";
+    root.dataset.eswStream = `/_live/${id}/stream`;
+    root.dataset.eswEvent = `/_live/${id}/event`;
+    document.body.append(root);
+    const client = new LiveClient(root);
+    client.source.close();
+    client.status("disconnected");
+    client.apply({ revision: 1, render: { statics: [markup], dynamics: {} } });
+    window.probe = client;
+    window.sent = () => client.queue.splice(0).map(item => [item.event.name, item.event.values]);
+  }, [id, markup]);
+}
+
+async function closeProbe(page) {
+  await page.evaluate(() => { const root = window.probe.root; window.probe.dispose(); root.remove(); });
+}
+
+// Keys, focus, the window's keys, and throttled bindings.
+export async function checkKeyboardAndFocus(page) {
+  await queuedClient(page, "keys-probe", '<input id="k-search" name="q" value="swift" esw-keydown="search" esw-key="Enter" esw-value-scope="all">'
+    + '<div esw-keyup="typed"><input id="k-inner" value="x"></div>'
+    + '<span esw-window-keydown="shortcut" esw-key="k"></span>'
+    + '<input id="k-focus" name="f" value="v" esw-focus="focused" esw-blur="blurred">'
+    + '<button id="k-tick" esw-click="tick" esw-throttle="200">Tick</button>');
+  const result = await page.evaluate(async () => {
+    const key = (target, type, key) => target.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true }));
+    const search = document.querySelector("#k-search");
+    key(search, "keydown", "a");
+    key(search, "keydown", "Enter");
+    const keys = window.sent();
+    key(document.querySelector("#k-inner"), "keyup", "b");
+    const nested = window.sent();
+    key(document.body, "keydown", "j");
+    key(document.body, "keydown", "K");
+    const windowKeys = window.sent();
+    const focus = document.querySelector("#k-focus");
+    focus.focus();
+    focus.blur();
+    const focusing = window.sent();
+    const tick = document.querySelector("#k-tick");
+    for (let i = 0; i < 3; i++) tick.click();
+    const burst = window.sent().length;
+    await new Promise(resolve => setTimeout(resolve, 250));
+    tick.click();
+    const later = window.sent().length;
+    return { keys, nested, windowKeys, focusing, burst, later };
+  });
+  // A disposed client that still listened to the window would report a refused event.
+  const afterClose = await page.evaluate(() => {
+    let errors = 0;
+    const root = window.probe.root;
+    root.addEventListener("esw:error", () => errors++);
+    window.probe.dispose();
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "k", bubbles: true }));
+    root.remove();
+    return errors;
+  });
+  assert.deepEqual(result.keys, [["search", { key: ["Enter"], value: ["swift"], scope: ["all"] }]], "esw-key filters the key");
+  assert.deepEqual(result.nested, [["typed", { key: ["b"], value: ["x"] }]]);
+  assert.deepEqual(result.windowKeys, [["shortcut", { key: ["K"] }]], "esw-key ignores case; the window's keys reach the binding");
+  assert.deepEqual(result.focusing, [["focused", { value: ["v"] }], ["blurred", { value: ["v"] }]]);
+  assert.equal(result.burst, 1, "esw-throttle sends the first click and drops the next ones within the interval");
+  assert.equal(result.later, 1);
+  assert.equal(afterClose, 0, "a disposed client stops listening to the window");
+  console.log("PASS: esw-keydown/keyup with esw-key, window keys, focus and blur, throttle, teardown");
+}
+
+// Loading classes and esw-disable-with last until the event completes, across renders.
+export async function checkLoading(page) {
+  const held = [];
+  await page.route("**/_live/loading-probe/event", route => held.push(route));
+  await queuedClient(page, "loading-probe", '<form id="l-form" esw-submit="save"><input name="n" value="a">'
+    + '<button id="l-save" type="submit" esw-disable-with="Saving…">Save</button></form>'
+    + '<button id="l-go" esw-click="go">Go</button>');
+  const look = () => page.evaluate(() => {
+    const save = document.querySelector("#l-save"), form = document.querySelector("#l-form"), go = document.querySelector("#l-go");
+    return [form.className, save.disabled, save.textContent, go.className, window.probe.root.getAttribute("aria-busy")];
+  });
+  await page.evaluate(() => {
+    window.probe.root.addEventListener("esw:reload", event => event.preventDefault());
+    window.probe.status("connected");
+    document.querySelector("#l-form").requestSubmit(document.querySelector("#l-save"));
+  });
+  await new Promise(resolve => { const wait = () => held.length ? resolve() : setTimeout(wait, 10); wait(); });
+  const pending = await look();
+  // A render while the event is pending keeps the loading look, and its content comes back after.
+  await page.evaluate(() => window.probe.apply({ revision: 2, baseRevision: 1, render: { statics: [
+    '<form id="l-form" esw-submit="save"><input name="n" value="a"><button id="l-save" type="submit" esw-disable-with="Saving…">Save again</button></form>'
+    + '<button id="l-go" esw-click="go">Go</button>'], dynamics: {} } }));
+  const rendered = await look();
+  const event = held[0].request().postDataJSON();
+  await held.shift().fulfill({ contentType: "application/json", body: JSON.stringify({ revision: 3, baseRevision: 2, eventID: event.id, render: { dynamics: {} } }) });
+  await page.waitForFunction(() => window.probe.root.getAttribute("aria-busy") === "false");
+  const done = await look();
+  await page.evaluate(() => document.querySelector("#l-go").click());
+  await new Promise(resolve => { const wait = () => held.length ? resolve() : setTimeout(wait, 10); wait(); });
+  const clicking = await look();
+  await page.evaluate(() => window.probe.status("expired"));
+  const expired = await look();
+  for (const route of held.splice(0)) await route.abort().catch(() => {});
+  await page.unroute("**/_live/loading-probe/event");
+  await closeProbe(page);
+  assert.deepEqual(pending, ["esw-submit-loading", true, "Saving…", "", "true"]);
+  assert.deepEqual(rendered, ["esw-submit-loading", true, "Saving…", "", "true"], "a render keeps the loading look");
+  assert.deepEqual(done, ["", false, "Save again", "", "false"], "completion restores the latest rendered content");
+  assert.deepEqual(clicking, ["", false, "Save again", "esw-click-loading", "true"]);
+  assert.deepEqual(expired, ["", false, "Save again", "", "false"], "an expired view drops its loading look");
+  console.log("PASS: loading classes and esw-disable-with until completion, kept across a render, cleared on expiry");
+}
+
+// Hooks run JavaScript when their element appears, changes, and leaves.
+export async function checkHooks(page) {
+  await page.evaluate(() => { window.hookLog = []; });
+  await queuedClient(page, "hooks-probe", '<div id="h-late" esw-hook="Late">late</div>');
+  const result = await page.evaluate(async () => {
+    const { registerHooks } = await import("/_live/assets/esw-live.js");
+    const log = window.hookLog;
+    const errors = [];
+    window.probe.root.addEventListener("esw:error", event => errors.push(event.detail.message));
+    const recorder = name => ({
+      mounted() { log.push(["mounted", this.el.id]); if (name === "Probe") this.pushEvent("hooked", { id: this.el.id }); },
+      updated() { log.push(["updated", this.el.id]); },
+      destroyed() { log.push(["destroyed", this.el.id]); },
+    });
+    registerHooks({ Late: recorder("Late"), Probe: recorder("Probe"), Broken: { mounted() { throw new Error("broken hook"); } } });
+    const late = log.splice(0);
+    const render = (revision, html) => window.probe.apply({ revision, render: { statics: [html], dynamics: {} } });
+    render(2, '<div id="h-1" esw-hook="Probe">1</div><div id="h-2" esw-hook="Probe">2</div><div id="h-bad" esw-hook="Broken"></div>');
+    const mounted = log.splice(0);
+    const pushed = window.sent();
+    render(3, '<div id="h-1" esw-hook="Probe">one</div><div id="h-2" esw-hook="Probe">2</div><div id="h-bad" esw-hook="Broken"></div>');
+    const updated = log.splice(0);
+    render(4, '<div id="h-1" esw-hook="Probe">one</div><div id="h-bad" esw-hook="Broken"></div>');
+    const removed = log.splice(0);
+    window.probe.dispose();
+    const disposed = log.splice(0);
+    window.probe.root.remove();
+    return { late, mounted, pushed, updated, removed, disposed, errors };
+  });
+  assert.deepEqual(result.late, [["mounted", "h-late"]], "registering a hook mounts it on elements already on the page");
+  assert.deepEqual(result.mounted, [["destroyed", "h-late"], ["mounted", "h-1"], ["mounted", "h-2"]]);
+  assert.deepEqual(result.pushed, [["hooked", { id: ["h-1"] }], ["hooked", { id: ["h-2"] }]]);
+  assert.deepEqual(result.updated, [["updated", "h-1"]], "only the changed element is updated");
+  assert.deepEqual(result.removed, [["destroyed", "h-2"]]);
+  assert.deepEqual(result.disposed, [["destroyed", "h-1"]]);
+  assert.deepEqual(result.errors, ["broken hook"], "a failing hook reports an error and spares the others");
+  console.log("PASS: hooks mount when registered late, mount, push events, update on change only, destroy on removal and teardown, contain errors");
+}

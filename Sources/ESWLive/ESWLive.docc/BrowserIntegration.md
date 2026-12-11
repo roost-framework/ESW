@@ -55,6 +55,13 @@ Avoid exposing server exception details in browser error responses.
 | `esw-debounce="300"` | Changes that delay; clamped to 0–5,000 ms. |
 | `esw-ignore` | Preserves an existing element's attributes and children during morphing. Its parent can still remove it. |
 | `esw-patch` on a link | Changes the URL without loading a page and sends it to ``Interactive/handleParams(_:state:)``. `esw-patch="replace"` replaces the history entry instead of adding one. |
+| `esw-keydown="search"`, `esw-keyup` | Sends the key, in `values["key"]`, when it is pressed or released in the element or one of its controls, with the control's value in `values["value"]`. |
+| `esw-window-keydown`, `esw-window-keyup` | The same for a key pressed anywhere on the page, such as a shortcut. |
+| `esw-key="Escape"` | Limits a key binding to one key, ignoring case. |
+| `esw-focus="name"`, `esw-blur="name"` | Sends an event when the element or one of its controls gains or loses focus, with the control's value. |
+| `esw-throttle="500"` | Sends the first click, key, focus or blur event at once, then drops the element's next ones for that many milliseconds; clamped to 0–5,000 ms. |
+| `esw-disable-with="Saving…"` | On a submit button, or on an `esw-click` element: disables it and shows this text until the event completes. |
+| `esw-hook="Chart"` | Runs the JavaScript hook registered under that name when the element appears, changes, and leaves. |
 
 ```html
 <form id="profile" esw-submit="save" esw-change="validate">
@@ -62,6 +69,16 @@ Avoid exposing server exception details in browser error responses.
   <input id="name" name="name" value={name} />
   <button type="submit">Save</button>
 </form>
+```
+
+While an event is in progress, the element that sent it carries a class named after
+its binding, as Phoenix does: `esw-click-loading`, `esw-submit-loading` on the form,
+`esw-change-loading`, `esw-keydown-loading`, and so on. A render that arrives in the
+meantime keeps the class and the `esw-disable-with` text; the content it renders
+appears when the event completes.
+
+```css
+.esw-submit-loading { opacity: 0.6; }
 ```
 
 Use stable IDs for forms, controls, and reorderable rows. The client preserves
@@ -137,13 +154,41 @@ client.root.addEventListener("esw:error", event => {
 });
 ```
 
+A hook connects an element to JavaScript, such as a chart library, like Phoenix's
+`phx-hook`. Register hooks by name; those registered after the page connected also
+mount on the elements already there:
+
+```javascript
+import { registerHooks } from "/_live/assets/esw-live.js";
+
+registerHooks({
+  Chart: {
+    mounted() { this.chart = drawChart(this.el.querySelector("canvas"), this.el.dataset.points); },
+    updated() { this.chart.update(this.el.dataset.points); },
+    destroyed() { this.chart.destroy(); },
+  },
+});
+```
+
+```html
+<div id="latency" esw-hook="Chart" data-points={points}>
+  <canvas esw-ignore></canvas>
+</div>
+```
+
+`this.el` is the element, and `this.pushEvent("zoom", { level: "2" })` sends an event
+to the view. `updated()` runs after a render that changes the element. A render
+replaces the element's content, so put the DOM a hook draws in a child marked
+`esw-ignore`. Give hooked elements a stable `id`. An error thrown by a hook is
+reported as an `esw:error` event.
+
 The asset prefix above is an adapter convention; use the route installed by your
 application. `connectLiveViews()` reuses existing clients for roots it has already
 connected. Events queue until a connection is ready, with a 64-event browser limit.
 
 The root exposes `data-esw-state`, `data-esw-revision`, and `aria-busy`, plus
 `esw:status`, `esw:update`, `esw:error`, and cancelable `esw:reload` custom events. Listen on the root because
-these events do not bubble. Controls are not automatically disabled.
+these events do not bubble. Controls are disabled only by `esw-disable-with`.
 
 A native form reset or `client.resetForm(form)` restores the most recent server
 values and cancels unsent debounced changes. It does not cancel queued or sent

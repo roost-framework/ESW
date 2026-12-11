@@ -5,6 +5,8 @@ const clients = new WeakMap();
 const reloadKey = "esw:live-reload";
 // The event that carries a new URL to the view's handleParams.
 const paramsEvent = "esw:params";
+// Hook definitions by name, which registerHooks fills.
+const hookDefinitions = new Map();
 
 /** One live root, one ordered event queue, and one revisioned render cache. */
 export class LiveClient {
@@ -21,6 +23,12 @@ export class LiveClient {
     this.used = new WeakMap();
     this.editVersion = 0;
     this.timers = new Map();
+    // When each esw-throttle element last sent an event.
+    this.sent = new WeakMap();
+    // Elements that show an event in progress: how many events, their classes, and what to restore.
+    this.loading = new Map();
+    // Elements with a hook: its name, instance, and HTML when the hook last saw it.
+    this.hooks = new Map();
     this.disposed = false;
     this.sending = false;
     this.pending = null;
@@ -31,6 +39,10 @@ export class LiveClient {
       input: event => this.input(event),
       change: event => this.input(event),
       submit: event => this.submit(event),
+      keydown: event => this.key(event),
+      keyup: event => this.key(event),
+      focusin: event => this.focus(event, "esw-focus"),
+      focusout: event => this.focus(event, "esw-blur"),
       reset: event => {
         if (event.target instanceof HTMLFormElement && event.target.closest("[data-esw-live]") === this.root) {
           event.preventDefault();
@@ -54,7 +66,11 @@ export class LiveClient {
     window.addEventListener("offline", this.offline);
     window.addEventListener("online", this.online);
     window.addEventListener("popstate", this.popstate);
+    this.windowKey = event => this.key(event, true);
+    window.addEventListener("keydown", this.windowKey);
+    window.addEventListener("keyup", this.windowKey);
     this.connect();
+    this.syncHooks();
   }
 
   localURL(value) {
@@ -66,6 +82,7 @@ export class LiveClient {
   status(value) {
     if (value === "expired") {
       this.expired = true;
+      for (const item of this.queue) this.finishLoading(item.loading);
       this.source?.close();
       this.request?.abort();
       clearTimeout(this.retryTimer);
@@ -164,6 +181,12 @@ export class LiveClient {
       callbacks: {
         beforeNodeMorphed: (oldNode, newNode) => {
           if (oldNode instanceof Element && oldNode.hasAttribute("esw-ignore")) return false;
+          // An event in progress keeps its look; the new content comes back when it completes.
+          const loading = this.loading.get(oldNode);
+          if (loading && newNode instanceof Element) {
+            for (const name of loading.classes) newNode.classList.add(name);
+            if (loading.restore) loading.restore = this.disable(newNode, oldNode.getAttribute("esw-disable-with"));
+          }
           // A field whose value the server replaces starts over as unused.
           if (oldNode.form && oldNode.name && !this.dirty.has(oldNode) && newNode.constructor === oldNode.constructor
               && this.held(oldNode) !== this.held(newNode)) this.used.get(oldNode.form)?.delete(oldNode.name);
@@ -187,6 +210,7 @@ export class LiveClient {
         },
       },
     });
+    this.syncHooks();
   }
 
   acknowledge(item) {
@@ -216,11 +240,130 @@ export class LiveClient {
     const element = this.binding(event.target, "esw-click");
     if (!element || element.disabled) return;
     event.preventDefault();
+    if (this.throttled(element)) return;
+    this.push(element.getAttribute("esw-click"), this.bindingValues(element), [], [], [[element, "esw-click-loading"]]);
+  }
+
+  /** The esw-value-* attributes of a binding, as event values. */
+  bindingValues(element) {
     const values = Object.create(null);
     for (const attribute of element.attributes) {
       if (attribute.name.startsWith("esw-value-")) values[attribute.name.slice(10)] = [attribute.value];
     }
-    this.push(element.getAttribute("esw-click"), values);
+    return values;
+  }
+
+  /** esw-keydown / esw-keyup on an element or one of its children, and esw-window-keydown / -keyup anywhere. */
+  key(event, onWindow = false) {
+    if (this.disposed || this.expired) return;
+    const attribute = onWindow ? `esw-window-${event.type}` : `esw-${event.type}`;
+    const elements = onWindow
+      ? [...this.root.querySelectorAll(`[${attribute}]`)].filter(element => element.closest("[data-esw-live]") === this.root)
+      : [this.binding(event.target, attribute)].filter(Boolean);
+    for (const element of elements) {
+      const wanted = element.getAttribute("esw-key");
+      if (wanted != null && wanted.toLowerCase() !== String(event.key).toLowerCase()) continue;
+      if (this.throttled(element)) continue;
+      const values = this.bindingValues(element);
+      values.key = [event.key];
+      if (element.contains(event.target) && isControl(event.target)) values.value = [event.target.value];
+      this.push(element.getAttribute(attribute), values, [], [], [[element, `${attribute}-loading`]]);
+    }
+  }
+
+  focus(event, attribute) {
+    if (this.disposed || this.expired) return;
+    const element = this.binding(event.target, attribute);
+    if (!element || this.throttled(element)) return;
+    const values = this.bindingValues(element);
+    if (isControl(event.target)) values.value = [event.target.value];
+    this.push(element.getAttribute(attribute), values, [], [], [[element, `${attribute}-loading`]]);
+  }
+
+  /** Whether an esw-throttle element sent an event less than its interval ago; the first one always goes. */
+  throttled(element) {
+    if (!element.hasAttribute("esw-throttle")) return false;
+    const parsed = Number(element.getAttribute("esw-throttle"));
+    const interval = Number.isFinite(parsed) ? Math.max(0, Math.min(5000, parsed)) : 0;
+    const now = performance.now();
+    if (this.sent.has(element) && now - this.sent.get(element) < interval) return true;
+    this.sent.set(element, now);
+    return false;
+  }
+
+  /** Shows an event in progress: adds each class, and disables the esw-disable-with elements with their text. */
+  startLoading(entries) {
+    for (const [element, name] of entries) {
+      const state = this.loading.get(element) ?? { count: 0, classes: new Set(), restore: null };
+      state.count++;
+      if (name) { state.classes.add(name); element.classList.add(name); }
+      if (!state.restore && element.hasAttribute("esw-disable-with")) state.restore = this.disable(element, element.getAttribute("esw-disable-with"));
+      this.loading.set(element, state);
+    }
+  }
+
+  finishLoading(entries = []) {
+    for (const [element] of entries) {
+      const state = this.loading.get(element);
+      if (!state || --state.count > 0) continue;
+      this.loading.delete(element);
+      for (const name of state.classes) element.classList.remove(name);
+      if (!element.classList.length) element.removeAttribute("class");
+      if (state.restore) {
+        element.disabled = state.restore.disabled;
+        if (element instanceof HTMLInputElement) element.value = state.restore.label;
+        else element.textContent = state.restore.label;
+      }
+    }
+  }
+
+  /** Disables an element and shows `text` in it. Returns what to restore. */
+  disable(element, text) {
+    const input = element instanceof HTMLInputElement;
+    const restore = { disabled: element.disabled, label: input ? element.value : element.textContent };
+    element.disabled = true;
+    if (input) { element.value = text; element.setAttribute("value", text); } else element.textContent = text;
+    return restore;
+  }
+
+  /** Mounts, updates and destroys the hooks of this root's elements. */
+  syncHooks() {
+    if (this.disposed) return;
+    for (const [element, hook] of this.hooks) {
+      if (this.root.contains(element) && element.getAttribute("esw-hook") === hook.name) continue;
+      this.hooks.delete(element);
+      this.callHook(hook.instance, "destroyed");
+    }
+    for (const element of this.root.querySelectorAll("[esw-hook]")) {
+      if (element.closest("[data-esw-live]") !== this.root) continue;
+      const hook = this.hooks.get(element);
+      if (hook) {
+        if (element.outerHTML === hook.html) continue;
+        this.callHook(hook.instance, "updated");
+        hook.html = element.outerHTML;
+        continue;
+      }
+      const name = element.getAttribute("esw-hook");
+      const definition = hookDefinitions.get(name);
+      if (!definition) continue;
+      const client = this;
+      const instance = Object.assign(Object.create(definition), {
+        el: element,
+        pushEvent(event, values = {}) {
+          const normalized = Object.create(null);
+          for (const [key, value] of Object.entries(values)) normalized[key] = (Array.isArray(value) ? value : [value]).map(String);
+          client.push(event, normalized);
+        },
+      });
+      const entry = { name, instance, html: "" };
+      this.hooks.set(element, entry);
+      this.callHook(instance, "mounted");
+      entry.html = element.outerHTML;
+    }
+  }
+
+  callHook(instance, callback) {
+    try { instance[callback]?.call(instance); } catch (error) { this.fail(error); }
   }
 
   input(event) {
@@ -246,10 +389,12 @@ export class LiveClient {
     clearTimeout(this.timers.get(form));
     this.timers.delete(form);
     for (const name of this.editable(form)) this.usedNames(form).add(name);
-    this.formEvent(form, form.getAttribute("esw-submit"), event.submitter);
+    const loading = [[form, "esw-submit-loading"],
+      ...this.fields(form).filter(field => field.hasAttribute("esw-disable-with")).map(field => [field, null])];
+    this.formEvent(form, form.getAttribute("esw-submit"), event.submitter, loading);
   }
 
-  formEvent(element, name, submitter) {
+  formEvent(element, name, submitter, loading = [[element, "esw-change-loading"]]) {
     const form = element instanceof HTMLFormElement ? element : element.form;
     const values = Object.create(null);
     // A legitimate field named "elements" can shadow form.elements.
@@ -262,7 +407,7 @@ export class LiveClient {
     const edits = fields.filter(field => this.dirty.has(field)).map(field => [field, this.dirty.get(field)]);
     // Lets the server keep validation errors off the fields nobody has filled in yet.
     const unused = form ? this.editable(form).filter(field => !this.usedNames(form).has(field)) : [];
-    this.push(name, values, edits, unused);
+    this.push(name, values, edits, unused, loading);
   }
 
   fields(form) {
@@ -299,9 +444,10 @@ export class LiveClient {
     if (this.statics) this.morph(this.statics, this.dynamics);
   }
 
-  push(name, values = {}, edits = [], unused = []) {
+  push(name, values = {}, edits = [], unused = [], loading = []) {
     if (this.disposed || this.expired || this.queue.length >= 64) { this.fail(new Error("Live event queue is full or closed; expired views require a reload")); return; }
-    this.queue.push({ event: { id: crypto.randomUUID(), name, values, ...(unused.length ? { unused } : {}) }, edits });
+    this.queue.push({ event: { id: crypto.randomUUID(), name, values, ...(unused.length ? { unused } : {}) }, edits, loading });
+    this.startLoading(loading);
     this.root.setAttribute("aria-busy", "true");
     this.drain();
   }
@@ -349,7 +495,7 @@ export class LiveClient {
             this.status("expired");
           } else this.resync(); // Rejected handlers may have consumed a revision.
         }
-        this.queue.shift();
+        this.finishLoading(this.queue.shift()?.loading);
         this.pending = null;
       }
     } finally {
@@ -371,7 +517,12 @@ export class LiveClient {
     window.removeEventListener("offline", this.offline);
     window.removeEventListener("online", this.online);
     window.removeEventListener("popstate", this.popstate);
+    window.removeEventListener("keydown", this.windowKey);
+    window.removeEventListener("keyup", this.windowKey);
+    for (const item of this.queue) this.finishLoading(item.loading);
     this.queue.length = 0;
+    for (const hook of this.hooks.values()) this.callHook(hook.instance, "destroyed");
+    this.hooks.clear();
     this.status("closed");
   }
 }
@@ -383,6 +534,19 @@ export class LiveClient {
  * cancelable `esw:reload` event on an expired root is prevented.
  */
 function here() { return location.pathname + location.search; }
+
+function isControl(element) { return element instanceof Element && element.matches("input, select, textarea"); }
+
+/**
+ * Registers hooks by name: `esw-hook="Chart"` on an element runs `Chart.mounted()` when it
+ * appears, `updated()` when a render changes it, and `destroyed()` when it leaves. In each,
+ * `this.el` is the element and `this.pushEvent(name, values)` sends an event to the view.
+ * Hooks registered after the page connected mount on the elements already there.
+ */
+export function registerHooks(definitions) {
+  for (const [name, definition] of Object.entries(definitions)) hookDefinitions.set(name, definition);
+  for (const root of document.querySelectorAll("[data-esw-live]")) clients.get(root)?.syncHooks();
+}
 
 function reloadExpired() {
   const live = [...document.querySelectorAll("[data-esw-live]")].map(root => clients.get(root)).filter(client => client && !client.disposed);

@@ -94,6 +94,13 @@ Use the `authorize` initializer closure to check access at HTTP mount and on eac
 | `esw-debounce="300"` | Configures the change delay in milliseconds, bounded to 0–5000. |
 | `esw-ignore` | Preserves an existing element's attributes and contents during morphing. Its parent can still remove it. |
 | `esw-patch` on a link | Changes the URL without loading a page and sends it to `handleParams`; `esw-patch="replace"` replaces the history entry. |
+| `esw-keydown="search"`, `esw-keyup` | Sends the key, in `values["key"]`, when it is pressed or released in the element or one of its controls, with the control's value in `values["value"]`. |
+| `esw-window-keydown`, `esw-window-keyup` | The same for a key pressed anywhere on the page, such as a shortcut. |
+| `esw-key="Escape"` | Limits a key binding to one key, ignoring case. |
+| `esw-focus="name"`, `esw-blur="name"` | Sends an event when the element or one of its controls gains or loses focus, with the control's value. |
+| `esw-throttle="500"` | Sends the first click, key, focus or blur event at once, then drops the element's next ones for that many milliseconds; clamped to 0–5,000 ms. |
+| `esw-disable-with="Saving…"` | On a submit button, or on an `esw-click` element: disables it and shows this text until the event completes. |
+| `esw-hook="Chart"` | Runs the JavaScript hook registered under that name when the element appears, changes, and leaves. |
 
 Read `event.value("name")` for the first field value or `event.values["choice"]` for repeated fields. `event.isUsed("name")` is false while the user has not changed that field, so a view can hold back its validation error; a submit uses every field, and a field whose value the server replaces is unused again. Bracketed names remain strings; this layer does not decode nested form structures. File uploads are explicitly rejected. Change events do not currently include Phoenix's `_target` metadata.
 
