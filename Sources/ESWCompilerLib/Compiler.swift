@@ -41,7 +41,31 @@ func compileWithStyles(source: String, filename: String, sourceFile: String, emi
     let (generator, styles) = try generator(source: source, filename: filename, sourceFile: sourceFile,
                                             emitSourceLocations: emitSourceLocations, syntax: syntax, view: view,
                                             scope: Naming.scopeID(for: filename), components: components)
-    return (generator.generate(), styles, generator.importLines)
+    var swift = generator.generate()
+    if view == nil, let warning = try undeclaredNamesWarning(source: source, filename: filename, sourceFile: sourceFile,
+                                                             syntax: syntax ?? TemplateSyntax(path: filename)) {
+        swift += "\n" + warning + "\n"
+    }
+    return (swift, styles, generator.importLines)
+}
+
+/// A `#warning` for a template that no view names and that uses names it doesn't declare,
+/// placed at the first such name, so the build says why Swift can't find them.
+private func undeclaredNamesWarning(source: String, filename: String, sourceFile: String, syntax: TemplateSyntax) throws -> String? {
+    var tokenizer = Tokenizer(source: source, file: sourceFile, syntax: syntax, scope: Naming.scopeID(for: filename))
+    let tokens = try tokenizer.tokenize()
+    guard !tokens.contains(where: { if case .assigns = $0 { true } else { false } }),
+          let (names, metadata) = UndeclaredNames.find(in: tokens) else { return nil }
+    let quoted = names.map { "'\($0)'" }
+    let list = quoted.count == 1 ? quoted[0] : quoted.dropLast().joined(separator: ", ") + " and " + quoted.last!
+    let message = "'\(filename)' uses \(list), but no @ESWTemplate view names it and it has no <%! %> header, so it compiles"
+        + " as a function without parameters. Name it from a view with @ESWTemplate, or declare its inputs in a header"
+        + " such as <%! var \(names[0]): \(names[0].prefix(1).uppercased() + names[0].dropFirst()) %>."
+    return """
+    #sourceLocation(file: \(String(reflecting: metadata.file)), line: \(metadata.line))
+    #warning("\(message.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"").replacing("\n", with: " "))")
+    #sourceLocation()
+    """
 }
 
 /// Generates an immediately invoked Swift closure expression for macro expansion.

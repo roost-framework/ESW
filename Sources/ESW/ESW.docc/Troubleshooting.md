@@ -24,6 +24,17 @@ To guard a whole file, such as one that holds components, start it with
 
 For file templates, an `@ESWTemplate` view keeps its properties in ordinary Swift.
 
+### A new template cannot find its variables
+
+`ESWBuildPlugin` compiles every template in the target. A template that no
+`@ESWTemplate` view names compiles as a function whose parameters only its `<%! %>`
+header declares, so a template added before its view points to it fails with
+"cannot find 'monitor' in scope". When such a template has no header, the build adds
+a warning on the line of the first name it uses: name the template from its view with
+`@ESWTemplate("show.live.hesw")`, or declare its inputs in a header such as
+`<%! var monitor: Monitor %>`. A template that deliberately uses only global names can
+start with an empty `<%! %>` header to silence the warning.
+
 ### Editing a template does not rebuild it
 
 Use `ESWBuildPlugin` for file templates. It declares templates and Swift view files as

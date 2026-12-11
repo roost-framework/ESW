@@ -179,6 +179,20 @@ struct ProbeTable: ESWComponent {
         run(["swiftc", "-typecheck", *includes, "-I", probe, caller])
         print("Typed views preserve Swift input checking, template diagnostics, and public access across modules.", flush=True)
 
+        unnamed_template = probe / "show.live.hesw"
+        unnamed_output = probe / "unnamed-generated.swift"
+        unnamed_template.write_text("<h1>Monitor</h1>\n<p>{monitor}</p>\n")
+        run([compiler, unnamed_template, "--source-location", "--output", unnamed_output])
+        diagnostic = run(["swiftc", "-typecheck", *includes, *plugin, unnamed_output], succeeds=False)
+        assert "cannot find 'monitor' in scope" in diagnostic, diagnostic
+        assert any(line.startswith(f"{unnamed_template}:2:") and "no @ESWTemplate view names it" in line
+                   for line in diagnostic.splitlines()), diagnostic
+        unnamed_template.write_text("<%! var monitor: String %>\n<h1>Monitor</h1>\n<p>{monitor}</p>\n")
+        run([compiler, unnamed_template, "--source-location", "--output", unnamed_output])
+        diagnostic = run(["swiftc", "-typecheck", *includes, *plugin, unnamed_output])
+        assert "warning" not in diagnostic, diagnostic
+        print("A template that no view names says why the names it uses are missing.", flush=True)
+
         previous_output = typed_output.read_bytes()
         duplicate = probe / "DuplicateView.swift"
         duplicate.write_text('import ESW\n@ESWTemplate("typed.esw")\nstruct DuplicateView {}\n')
