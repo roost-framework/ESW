@@ -147,7 +147,9 @@ public actor LiveSession<View: Interactive> {
             }
             // After the bounded acknowledgement cache evicts an old request,
             // its old revision prevents a delayed retry from executing again.
-            if let base = event.baseRevision, base != revision { throw LiveError.stale }
+            // A URL sets the state the same way whenever it arrives, so a server event that
+            // committed since the browser read its revision does not refuse it.
+            if let base = event.baseRevision, base != revision, event.name != LiveLocation.paramsEvent { throw LiveError.stale }
             let next: View.State
             let navigation = LiveNavigation.Request()
             do {
@@ -179,15 +181,19 @@ public actor LiveSession<View: Interactive> {
         }
     }
 
-    /// Runs the view's handler for an event. A patch the handler asks for runs
-    /// `handleParams` with the new URL, as the browser's own patches do.
+    /// Runs the view's handler for an event. A patch to another URL that the handler
+    /// asks for runs `handleParams` once more with that URL, as the browser's own patches do.
     private func apply(_ event: LiveEvent) async throws -> View.State {
+        let next: View.State
+        var current: String?
         if event.name == LiveLocation.paramsEvent {
             guard let url = event.value("url"), let location = LiveLocation(url: url) else { throw LiveError.invalidEvent }
-            return try await view.handleParams(location, state: state)
+            next = try await view.handleParams(location, state: state)
+            current = location.url
+        } else {
+            next = try await view.handleEvent(event, state: state)
         }
-        let next = try await view.handleEvent(event, state: state)
-        guard let navigation = LiveNavigation.requested?.value, navigation.kind != .redirect,
+        guard let navigation = LiveNavigation.requested?.value, navigation.kind != .redirect, navigation.url != current,
               let location = LiveLocation(url: navigation.url) else { return next }
         return try await view.handleParams(location, state: next)
     }

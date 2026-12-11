@@ -14,6 +14,8 @@ export class LiveClient {
     this.root = root;
     clients.set(root, this);
     this.revision = null;
+    // The revision of the last navigation followed, so that an update and its reply navigate once.
+    this.navigated = -1;
     this.statics = null;
     this.dynamics = [];
     this.keyed = Object.create(null);
@@ -27,7 +29,7 @@ export class LiveClient {
     this.sent = new WeakMap();
     // Elements that show an event in progress: how many events, their classes, and what to restore.
     this.loading = new Map();
-    // Elements with a hook: its name, instance, and HTML when the hook last saw it.
+    // Elements with a hook: its name, instance, the element as the server last rendered it, and whether that changed.
     this.hooks = new Map();
     this.disposed = false;
     this.sending = false;
@@ -56,9 +58,12 @@ export class LiveClient {
       this.source?.close(); clearTimeout(this.retryTimer); this.status("disconnected");
     };
     this.online = () => this.resync();
-    // Back and forward to a URL of this page: the view gets the URL, the page stays.
+    // Back and forward to a URL of this page: the view gets the URL, the page stays. Only a
+    // root that changed the URL itself takes part, so a side panel on the same page is left alone.
     this.location = here();
+    this.navigates = false;
     this.popstate = () => {
+      if (this.detached() || !this.navigates || this.disposed || this.expired) return;
       if (here() === this.location) return; // Only the fragment changed.
       this.location = here();
       this.push(paramsEvent, { url: [this.location] });
@@ -145,6 +150,8 @@ export class LiveClient {
       // A reconnect may have already cached the result while protecting dirty
       // fields. Reconcile that CURRENT render when its acknowledgement arrives.
       if (acknowledged) this.morph(this.statics, this.dynamics);
+      // The reply to a retried event may come after a snapshot that skipped its navigation.
+      this.follow(update);
       return true;
     }
     if (!snapshot && update.baseRevision !== this.revision) { this.resync(); return false; }
@@ -157,8 +164,14 @@ export class LiveClient {
     this.revision = update.revision;
     this.root.dataset.eswRevision = String(this.revision);
     this.root.dispatchEvent(new CustomEvent("esw:update", { detail: update }));
-    if (update.navigation) this.navigate(update.navigation);
+    this.follow(update);
     return true;
+  }
+
+  follow(update) {
+    if (!update.navigation || update.revision <= this.navigated) return;
+    this.navigated = update.revision;
+    this.navigate(update.navigation);
   }
 
   /** Changes the URL as the server asks: patch and replace keep the page, redirect loads the URL. */
@@ -166,12 +179,13 @@ export class LiveClient {
     const target = new URL(url, location.href);
     if (target.origin !== location.origin) { this.fail(new Error("Live navigation must stay on this site")); return; }
     if (kind === "redirect") location.assign(target.href);
-    else if (kind === "patch" || kind === "replace") this.patch(target.pathname + target.search, kind === "replace");
+    else if (kind === "patch" || kind === "replace") this.patch(target.href, kind === "replace");
   }
 
   patch(url, replace) {
     history[replace ? "replaceState" : "pushState"](null, "", url);
     this.location = here();
+    this.navigates = true;
   }
 
   morph(statics, dynamics, keyed = this.keyed) {
@@ -181,6 +195,9 @@ export class LiveClient {
       callbacks: {
         beforeNodeMorphed: (oldNode, newNode) => {
           if (oldNode instanceof Element && oldNode.hasAttribute("esw-ignore")) return false;
+          // A hook is updated when the server renders its element differently, not when it draws.
+          const hook = this.hooks.get(oldNode);
+          if (hook && newNode instanceof Element && newNode.outerHTML !== hook.html) { hook.html = newNode.outerHTML; hook.changed = true; }
           // An event in progress keeps its look; the new content comes back when it completes.
           const loading = this.loading.get(oldNode);
           if (loading && newNode instanceof Element) {
@@ -233,7 +250,7 @@ export class LiveClient {
       const target = new URL(link.href);
       if (target.origin !== location.origin) return;
       event.preventDefault();
-      this.patch(target.pathname + target.search, link.getAttribute("esw-patch") === "replace");
+      this.patch(target.href, link.getAttribute("esw-patch") === "replace");
       this.push(paramsEvent, { url: [this.location] });
       return;
     }
@@ -253,9 +270,18 @@ export class LiveClient {
     return values;
   }
 
+  /** A root removed without dispose, as when an outer render drops it, stops listening to the window. */
+  detached() {
+    if (this.root.isConnected || this.disposed) return false;
+    this.dispose();
+    return true;
+  }
+
   /** esw-keydown / esw-keyup on an element or one of its children, and esw-window-keydown / -keyup anywhere. */
   key(event, onWindow = false) {
-    if (this.disposed || this.expired) return;
+    if (this.detached()) return;
+    // Autofill sends key events without a key, and an input method composes text with keys.
+    if (this.disposed || this.expired || typeof event.key !== "string" || event.isComposing) return;
     const attribute = onWindow ? `esw-window-${event.type}` : `esw-${event.type}`;
     const elements = onWindow
       ? [...this.root.querySelectorAll(`[${attribute}]`)].filter(element => element.closest("[data-esw-live]") === this.root)
@@ -311,8 +337,9 @@ export class LiveClient {
       if (!element.classList.length) element.removeAttribute("class");
       if (state.restore) {
         element.disabled = state.restore.disabled;
+        // The label is the element's own rendered markup, such as an icon, never event data.
         if (element instanceof HTMLInputElement) element.value = state.restore.label;
-        else element.textContent = state.restore.label;
+        else element.innerHTML = state.restore.label;
       }
     }
   }
@@ -320,7 +347,7 @@ export class LiveClient {
   /** Disables an element and shows `text` in it. Returns what to restore. */
   disable(element, text) {
     const input = element instanceof HTMLInputElement;
-    const restore = { disabled: element.disabled, label: input ? element.value : element.textContent };
+    const restore = { disabled: element.disabled, label: input ? element.value : element.innerHTML };
     element.disabled = true;
     if (input) { element.value = text; element.setAttribute("value", text); } else element.textContent = text;
     return restore;
@@ -338,9 +365,9 @@ export class LiveClient {
       if (element.closest("[data-esw-live]") !== this.root) continue;
       const hook = this.hooks.get(element);
       if (hook) {
-        if (element.outerHTML === hook.html) continue;
+        if (!hook.changed) continue;
+        hook.changed = false;
         this.callHook(hook.instance, "updated");
-        hook.html = element.outerHTML;
         continue;
       }
       const name = element.getAttribute("esw-hook");
@@ -355,10 +382,8 @@ export class LiveClient {
           client.push(event, normalized);
         },
       });
-      const entry = { name, instance, html: "" };
-      this.hooks.set(element, entry);
+      this.hooks.set(element, { name, instance, html: element.outerHTML, changed: false });
       this.callHook(instance, "mounted");
-      entry.html = element.outerHTML;
     }
   }
 

@@ -60,7 +60,7 @@ Avoid exposing server exception details in browser error responses.
 | `esw-key="Escape"` | Limits a key binding to one key, ignoring case. |
 | `esw-focus="name"`, `esw-blur="name"` | Sends an event when the element or one of its controls gains or loses focus, with the control's value. |
 | `esw-throttle="500"` | Sends the first click, key, focus or blur event at once, then drops the element's next ones for that many milliseconds; clamped to 0–5,000 ms. |
-| `esw-disable-with="Saving…"` | On a submit button, or on an `esw-click` element: disables it and shows this text until the event completes. |
+| `esw-disable-with="Saving…"` | On a submit button, or on an `esw-click` button: disables it and shows this text until the event completes. |
 | `esw-hook="Chart"` | Runs the JavaScript hook registered under that name when the element appears, changes, and leaves. |
 
 ```html
@@ -133,9 +133,14 @@ ESW calls it in four cases:
 - after each mount, when the adapter sets ``LiveContext/location`` to the page's URL;
 - when the user follows an `esw-patch` link: the client changes the URL without
   loading a page and sends the new one;
-- when the user goes back or forward to such a URL;
+- when the user goes back or forward to such a URL, in each live root of the page
+  that has changed the URL;
 - after a handler calls ``LiveNavigation/patch(to:replace:)``, with the state the
   handler returns.
+
+The URL comes from the browser, so treat its parameters like form input. Fall back
+to a default for a value you cannot use, rather than throwing: the address bar
+already shows the new URL, and a handler that throws keeps the previous state.
 
 A patch keeps the page and its live instance, so only use it between URLs that the
 same view renders. A plain link loads its page as usual. To leave the view after an

@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { applyRenderPatch, renderHTML } from "../Sources/ESWLive/Resources/live-render.js";
-import { checkClientDOM, checkUnusedFields, checkNavigation, checkKeyboardAndFocus, checkLoading, checkHooks, checkExpiryReload } from "./client.mjs";
+import { checkClientDOM, checkUnusedFields, checkNavigation, checkNavigationWithTwoRoots, checkKeyboardAndFocus, checkLoading, checkHooks, checkExpiryReload } from "./client.mjs";
 
 const fixture = fileURLToPath(new URL("../Fixtures/PluginConsumer", import.meta.url));
 const output = execFileSync("swift", ["run", "--disable-sandbox", "App", "--keyed-wire"], {
@@ -110,6 +110,7 @@ try {
   await checkClientDOM(page);
   await checkUnusedFields(page);
   await checkNavigation(page);
+  await checkNavigationWithTwoRoots(page);
   await checkKeyboardAndFocus(page);
   await checkLoading(page);
   await checkHooks(page);

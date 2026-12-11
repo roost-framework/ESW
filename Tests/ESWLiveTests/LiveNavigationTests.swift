@@ -14,6 +14,8 @@ private struct Pager: Interactive {
     func mount(_ context: LiveContext) async throws -> State { State() }
 
     func handleParams(_ location: LiveLocation, state: State) async throws -> State {
+        // Page 0 is written page 1 in the URL, as a view that canonicalizes its URL would.
+        if location.value("page") == "0" { try LiveNavigation.patch(to: "/items?page=1", replace: true) }
         var next = state
         next.path = location.path
         next.page = Int(location.value("page") ?? "1") ?? 1
@@ -77,6 +79,24 @@ struct LiveNavigationTests {
             try await session.handle(LiveEvent(name: "esw:params", values: [:]))
         }
         #expect(await session.html == "<p>/items 5 a,b 0</p>")
+    }
+
+    @Test func aParamsEventIsNotRefusedAsStale() async throws {
+        let session = try await LiveSession(view: Pager())
+        let connected = try await session.connect()
+        // A server event commits after the browser read its revision.
+        _ = try await session.handle(LiveEvent(name: "other"))
+        let event = LiveEvent(name: LiveLocation.paramsEvent, values: ["url": ["/items?page=4"]], baseRevision: connected.revision)
+        _ = try await session.handle(event)
+        #expect(await session.html == "<p>/items 4  1</p>")
+    }
+
+    @Test func handleParamsCanRewriteTheURLAndRunsAgainForIt() async throws {
+        let session = try await LiveSession(view: Pager())
+        _ = try await session.connect()
+        let update = try await session.handle(params("/items?page=0"))
+        #expect(update.navigation == LiveNavigation(kind: .replace, url: "/items?page=1"))
+        #expect(await session.html == "<p>/items 1  0</p>")
     }
 
     @Test func aHandlerPatchesTheURLAndRunsHandleParams() async throws {

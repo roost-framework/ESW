@@ -67,9 +67,10 @@ public struct LiveNavigation: Codable, Equatable, Sendable {
 
     /// Changes the page's URL without loading a new page, like Phoenix's `push_patch`.
     /// ESW then calls ``Interactive/handleParams(_:state:)`` with the new URL and the
-    /// state the handler returns.
+    /// state the handler returns. From `handleParams` itself, a patch to another URL,
+    /// such as its canonical form, runs `handleParams` once more.
     ///
-    /// The last call in a handler wins. Outside a handler, it has no effect.
+    /// The last call in a handler wins. During a mount, and outside a handler, it has no effect.
     /// - Parameters:
     ///   - url: A path on this site, with its query, such as `/monitors?page=2`.
     ///   - replace: Replace the current history entry instead of adding one.
@@ -94,9 +95,15 @@ public struct LiveNavigation: Codable, Equatable, Sendable {
         requested?.value = LiveNavigation(kind: kind, url: location.url)
     }
 
-    /// Collects the navigation that a handler running in this task asks for.
+    /// Collects the navigation that a handler running in this task asks for. A task the
+    /// handler starts inherits it, so access is locked.
     final class Request: @unchecked Sendable {
-        var value: LiveNavigation?
+        private let lock = NSLock()
+        private var stored: LiveNavigation?
+        var value: LiveNavigation? {
+            get { lock.withLock { stored } }
+            set { lock.withLock { stored = newValue } }
+        }
     }
 
     @TaskLocal static var requested: Request?
