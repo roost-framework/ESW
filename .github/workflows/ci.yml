@@ -38,3 +38,23 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unit tests
         run: swift test
+
+  # The live client in a real browser: patches the Swift fixture serializes, forms, drafts, expiry.
+  browser:
+    runs-on: ubuntu-latest
+    container: swift:6.3
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: BrowserTests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright and Chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Browser client tests
+        run: npm run test:keyed

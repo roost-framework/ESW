@@ -897,7 +897,7 @@ swift test
 
 The keyed-render check compiles real file templates, checks Swift/JavaScript wire
 agreement and runs the browser client against a local fixture server. It does not
-require the legacy framework adapter:
+require the legacy framework adapter, and CI runs it on Linux with Chromium:
 
 ```bash
 npm ci --prefix BrowserTests
