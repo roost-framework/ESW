@@ -12,6 +12,9 @@ Understand when a view mounts, how retries work, and when its state disappears.
    `isConnected == true`. That state replaces the initial state and advances the revision.
 3. Further connections reuse connected state and receive a complete snapshot.
 
+When ``LiveContext/location`` is set, ``Interactive/handleParams(_:state:)`` runs
+after each of the two mounts, with the state the mount returns.
+
 Mount must tolerate both calls. Avoid unconditional, non-idempotent external work
 in mount. `LiveContext.parameters` and `.session` are chosen by the server adapter;
 route/query data still needs application validation, and session data must come

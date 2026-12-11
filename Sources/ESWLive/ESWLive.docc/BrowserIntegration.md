@@ -54,6 +54,7 @@ Avoid exposing server exception details in browser error responses.
 | `esw-change="validate"` on a form or control | Sends input/change events, debounced by 150 ms by default. |
 | `esw-debounce="300"` | Changes that delay; clamped to 0–5,000 ms. |
 | `esw-ignore` | Preserves an existing element's attributes and children during morphing. Its parent can still remove it. |
+| `esw-patch` on a link | Changes the URL without loading a page and sends it to ``Interactive/handleParams(_:state:)``. `esw-patch="replace"` replaces the history entry instead of adding one. |
 
 ```html
 <form id="profile" esw-submit="save" esw-change="validate">
@@ -88,6 +89,41 @@ case "validate", "save":
   empties the form after saving, and after a form reset.
 - Hidden fields and buttons are never listed. A box that was never checked is.
 - Events that do not come from a form list nothing.
+
+### Keep state in the URL
+
+Filters, pages, and tabs belong in the URL, so that a reload, a bookmark, or the
+back button shows the same view. ``Interactive/handleParams(_:state:)`` reads them,
+like Phoenix's `handle_params`:
+
+```swift
+func handleParams(_ location: LiveLocation, state: State) async throws -> State {
+    var next = state
+    next.status = Status(rawValue: location.value("status") ?? "") ?? .all
+    next.monitors = try await monitors(status: next.status)
+    return next
+}
+
+func render(_ state: State) -> ESWLiveRender {
+    #live("""
+    <a href="/monitors?status=down" esw-patch>Down</a>
+    """)
+}
+```
+
+ESW calls it in four cases:
+
+- after each mount, when the adapter sets ``LiveContext/location`` to the page's URL;
+- when the user follows an `esw-patch` link: the client changes the URL without
+  loading a page and sends the new one;
+- when the user goes back or forward to such a URL;
+- after a handler calls ``LiveNavigation/patch(to:replace:)``, with the state the
+  handler returns.
+
+A patch keeps the page and its live instance, so only use it between URLs that the
+same view renders. A plain link loads its page as usual. To leave the view after an
+event, such as a save, call ``LiveNavigation/redirect(to:)``. Both accept only a
+path on the same site, so a `return_to` parameter cannot send the user elsewhere.
 
 ### JavaScript access
 

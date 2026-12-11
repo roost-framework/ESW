@@ -37,7 +37,8 @@ public actor LiveSession<View: Interactive> {
         self.context = context
         self.queueLimit = queueLimit
         self.streamLimit = streamLimit
-        let initial = try await view.mount(context)
+        var initial = try await view.mount(context)
+        if let location = context.location { initial = try await view.handleParams(location, state: initial) }
         self.state = initial
         self.rendered = view.render(initial)
     }
@@ -128,7 +129,8 @@ public actor LiveSession<View: Interactive> {
             if !connected {
                 var context = context
                 context.isConnected = true
-                let initial = try await view.mount(context)
+                var initial = try await view.mount(context)
+                if let location = context.location { initial = try await view.handleParams(location, state: initial) }
                 try Task.checkCancellation()
                 guard !closed else { throw LiveError.closed }
                 state = initial
@@ -147,8 +149,9 @@ public actor LiveSession<View: Interactive> {
             // its old revision prevents a delayed retry from executing again.
             if let base = event.baseRevision, base != revision { throw LiveError.stale }
             let next: View.State
+            let navigation = LiveNavigation.Request()
             do {
-                next = try await view.handleEvent(event, state: state)
+                next = try await LiveNavigation.$requested.withValue(navigation) { try await apply(event) }
             } catch {
                 try Task.checkCancellation()
                 guard !closed else { throw LiveError.closed }
@@ -165,7 +168,8 @@ public actor LiveSession<View: Interactive> {
             guard !closed else { throw LiveError.closed }
             let nextRender = view.render(next)
             let update = LiveUpdate(revision: revision + 1, baseRevision: revision,
-                                    render: rendered.diff(to: nextRender), eventID: event.id)
+                                    render: rendered.diff(to: nextRender), eventID: event.id,
+                                    navigation: navigation.value)
             state = next
             rendered = nextRender
             revision += 1
@@ -173,6 +177,19 @@ public actor LiveSession<View: Interactive> {
             publish(update)
             return update
         }
+    }
+
+    /// Runs the view's handler for an event. A patch the handler asks for runs
+    /// `handleParams` with the new URL, as the browser's own patches do.
+    private func apply(_ event: LiveEvent) async throws -> View.State {
+        if event.name == LiveLocation.paramsEvent {
+            guard let url = event.value("url"), let location = LiveLocation(url: url) else { throw LiveError.invalidEvent }
+            return try await view.handleParams(location, state: state)
+        }
+        let next = try await view.handleEvent(event, state: state)
+        guard let navigation = LiveNavigation.requested?.value, navigation.kind != .redirect,
+              let location = LiveLocation(url: navigation.url) else { return next }
+        return try await view.handleParams(location, state: next)
     }
 
     private func remember(_ event: LiveEvent, result: Result<LiveUpdate, any Error>) {

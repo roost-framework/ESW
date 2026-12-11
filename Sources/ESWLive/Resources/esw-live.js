@@ -3,6 +3,8 @@ import { applyRenderPatch, renderHTML } from "./live-render.js";
 
 const clients = new WeakMap();
 const reloadKey = "esw:live-reload";
+// The event that carries a new URL to the view's handleParams.
+const paramsEvent = "esw:params";
 
 /** One live root, one ordered event queue, and one revisioned render cache. */
 export class LiveClient {
@@ -42,8 +44,16 @@ export class LiveClient {
       this.source?.close(); clearTimeout(this.retryTimer); this.status("disconnected");
     };
     this.online = () => this.resync();
+    // Back and forward to a URL of this page: the view gets the URL, the page stays.
+    this.location = here();
+    this.popstate = () => {
+      if (here() === this.location) return; // Only the fragment changed.
+      this.location = here();
+      this.push(paramsEvent, { url: [this.location] });
+    };
     window.addEventListener("offline", this.offline);
     window.addEventListener("online", this.online);
+    window.addEventListener("popstate", this.popstate);
     this.connect();
   }
 
@@ -130,7 +140,21 @@ export class LiveClient {
     this.revision = update.revision;
     this.root.dataset.eswRevision = String(this.revision);
     this.root.dispatchEvent(new CustomEvent("esw:update", { detail: update }));
+    if (update.navigation) this.navigate(update.navigation);
     return true;
+  }
+
+  /** Changes the URL as the server asks: patch and replace keep the page, redirect loads the URL. */
+  navigate({ kind, url }) {
+    const target = new URL(url, location.href);
+    if (target.origin !== location.origin) { this.fail(new Error("Live navigation must stay on this site")); return; }
+    if (kind === "redirect") location.assign(target.href);
+    else if (kind === "patch" || kind === "replace") this.patch(target.pathname + target.search, kind === "replace");
+  }
+
+  patch(url, replace) {
+    history[replace ? "replaceState" : "pushState"](null, "", url);
+    this.location = here();
   }
 
   morph(statics, dynamics, keyed = this.keyed) {
@@ -179,8 +203,18 @@ export class LiveClient {
   }
 
   click(event) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = this.binding(event.target, "esw-patch");
+    if (link instanceof HTMLAnchorElement && link.href) {
+      const target = new URL(link.href);
+      if (target.origin !== location.origin) return;
+      event.preventDefault();
+      this.patch(target.pathname + target.search, link.getAttribute("esw-patch") === "replace");
+      this.push(paramsEvent, { url: [this.location] });
+      return;
+    }
     const element = this.binding(event.target, "esw-click");
-    if (!element || element.disabled || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!element || element.disabled) return;
     event.preventDefault();
     const values = Object.create(null);
     for (const attribute of element.attributes) {
@@ -336,6 +370,7 @@ export class LiveClient {
     for (const [name, handler] of Object.entries(this.handlers)) this.root.removeEventListener(name, handler);
     window.removeEventListener("offline", this.offline);
     window.removeEventListener("online", this.online);
+    window.removeEventListener("popstate", this.popstate);
     this.queue.length = 0;
     this.status("closed");
   }
@@ -347,6 +382,8 @@ export class LiveClient {
  * automatic reload (remembered in sessionStorage; without it, never), or when a
  * cancelable `esw:reload` event on an expired root is prevented.
  */
+function here() { return location.pathname + location.search; }
+
 function reloadExpired() {
   const live = [...document.querySelectorAll("[data-esw-live]")].map(root => clients.get(root)).filter(client => client && !client.disposed);
   const expired = live.filter(client => client.expired);

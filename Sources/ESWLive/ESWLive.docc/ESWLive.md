@@ -31,6 +31,8 @@ and the SSE stream, along with the application's session and CSRF checks.
 - ``Interactive``
 - ``LiveContext``
 - ``LiveEvent``
+- ``LiveLocation``
+- ``LiveNavigation``
 - ``LiveError``
 
 ### State and instance ownership

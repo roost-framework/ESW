@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { applyRenderPatch, renderHTML } from "../Sources/ESWLive/Resources/live-render.js";
-import { checkClientDOM, checkUnusedFields, checkExpiryReload } from "./client.mjs";
+import { checkClientDOM, checkUnusedFields, checkNavigation, checkExpiryReload } from "./client.mjs";
 
 const fixture = fileURLToPath(new URL("../Fixtures/PluginConsumer", import.meta.url));
 const output = execFileSync("swift", ["run", "--disable-sandbox", "App", "--keyed-wire"], {
@@ -109,6 +109,7 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await checkClientDOM(page);
   await checkUnusedFields(page);
+  await checkNavigation(page);
   const result = await page.evaluate(async updates => {
     const { LiveClient } = await import("/_live/assets/esw-live.js");
     const root = document.createElement("div");

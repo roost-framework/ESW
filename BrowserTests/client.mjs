@@ -234,3 +234,76 @@ export async function checkExpiryReload(browser, url) {
   assert.deepEqual(errors, []);
   console.log("PASS: expiry reloads once, keeps dirty drafts, avoids loops, waits while hidden, honours preventDefault and teardown, one reload for two roots");
 }
+
+// esw-patch links and back/forward change the URL and send it to the server without
+// loading a page; a navigation in an update changes the URL as the server asks.
+export async function checkNavigation(page) {
+  const redirected = page.waitForRequest("**/done?from=live", { timeout: 5000 }).then(() => true, () => false);
+  const result = await page.evaluate(async () => {
+    const { LiveClient } = await import("/_live/assets/esw-live.js");
+    const root = document.createElement("div");
+    root.dataset.eswLive = "";
+    root.dataset.eswStream = "/_live/nav-probe/stream";
+    root.dataset.eswEvent = "/_live/nav-probe/event";
+    document.body.append(root);
+    const client = new LiveClient(root);
+    client.source.close();
+    client.status("disconnected"); // Events stay in the queue, where the test reads them.
+    const errors = [];
+    root.addEventListener("esw:error", event => errors.push(event.detail.message));
+    client.apply({ revision: 1, render: { statics: ['<a id="nav-next" href="/items?page=2" esw-patch>Next</a>'
+      + '<a id="nav-first" href="/items?page=1" esw-patch="replace">First</a>'
+      + '<a id="nav-foreign" href="https://example.com/x" esw-patch>Away</a>'], dynamics: {} } });
+    // Records whether the client took over each click, then stops any real navigation.
+    let prevented;
+    const stop = event => { prevented = event.defaultPrevented; event.preventDefault(); };
+    document.addEventListener("click", stop);
+    const click = (id, options = {}) => {
+      root.querySelector(`#nav-${id}`).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...options }));
+      return prevented;
+    };
+    const here = () => location.pathname + location.search;
+    const sent = () => client.queue.splice(0).map(item => [item.event.name, item.event.values.url?.[0]]);
+    const settle = () => new Promise(resolve => setTimeout(resolve, 50));
+    const start = history.length;
+
+    const next = [click("next"), here(), history.length - start, sent()];
+    const first = [click("first"), here(), history.length - start, sent()];
+    const modified = [click("next", { metaKey: true }), here(), sent()];
+    const foreign = [click("foreign"), here(), sent()];
+    history.back(); await settle();
+    const back = [here(), sent()];
+    history.forward(); await settle();
+    const forward = [here(), sent()];
+    location.hash = "top"; await settle();
+    const hash = sent();
+
+    client.apply({ revision: 2, render: { dynamics: {} }, navigation: { kind: "patch", url: "/items?page=9" } });
+    const pushed = [here(), history.length - start, sent()];
+    client.apply({ revision: 2, render: { dynamics: {} }, navigation: { kind: "patch", url: "/items?page=10" } });
+    const duplicate = [here(), history.length - start];
+    client.apply({ revision: 3, render: { dynamics: {} }, navigation: { kind: "replace", url: "/items?page=8" } });
+    const replaced = [here(), history.length - start];
+    client.apply({ revision: 4, render: { dynamics: {} }, navigation: { kind: "patch", url: "https://example.com/x" } });
+    const refused = [here(), errors.length];
+    document.removeEventListener("click", stop);
+    client.apply({ revision: 5, render: { dynamics: {} }, navigation: { kind: "redirect", url: "/done?from=live" } });
+    client.dispose();
+    root.remove();
+    history.replaceState(null, "", "/");
+    return { next, first, modified, foreign, back, forward, hash, pushed, duplicate, replaced, refused };
+  });
+  assert(await redirected, "a server redirect loads the URL");
+  assert.deepEqual(result.next, [true, "/items?page=2", 1, [["esw:params", "/items?page=2"]]]);
+  assert.deepEqual(result.first, [true, "/items?page=1", 1, [["esw:params", "/items?page=1"]]], "replace keeps the history length");
+  assert.deepEqual(result.modified, [false, "/items?page=1", []], "a modified click keeps the browser's behaviour");
+  assert.deepEqual(result.foreign, [false, "/items?page=1", []], "a link to another site is not patched");
+  assert.deepEqual(result.back, ["/", [["esw:params", "/"]]], "back past the replaced entry reaches the first URL");
+  assert.deepEqual(result.forward, ["/items?page=1", [["esw:params", "/items?page=1"]]]);
+  assert.deepEqual(result.hash, [], "a fragment change sends nothing");
+  assert.deepEqual(result.pushed, ["/items?page=9", 3, []], "a server patch adds an entry and sends nothing back");
+  assert.deepEqual(result.duplicate, ["/items?page=9", 3], "a duplicate update does not navigate again");
+  assert.deepEqual(result.replaced, ["/items?page=8", 3]);
+  assert.deepEqual(result.refused, ["/items?page=8", 1], "a URL on another site is refused");
+  console.log("PASS: esw-patch push and replace, modified and foreign clicks, back/forward, fragments, server patch, replace, redirect");
+}

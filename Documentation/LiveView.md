@@ -93,6 +93,7 @@ Use the `authorize` initializer closure to check access at HTTP mount and on eac
 | `esw-change="validate"` on a form/control | Sends input/change events, debounced by 150 ms by default, with the names of the fields the user has not changed yet. |
 | `esw-debounce="300"` | Configures the change delay in milliseconds, bounded to 0–5000. |
 | `esw-ignore` | Preserves an existing element's attributes and contents during morphing. Its parent can still remove it. |
+| `esw-patch` on a link | Changes the URL without loading a page and sends it to `handleParams`; `esw-patch="replace"` replaces the history entry. |
 
 Read `event.value("name")` for the first field value or `event.values["choice"]` for repeated fields. `event.isUsed("name")` is false while the user has not changed that field, so a view can hold back its validation error; a submit uses every field, and a field whose value the server replaces is unused again. Bracketed names remain strings; this layer does not decode nested form structures. File uploads are explicitly rejected. Change events do not currently include Phoenix's `_target` metadata.
 
@@ -187,6 +188,6 @@ Coverage includes compiled live templates and typed slots, escaping, dynamic/sha
 
 ## Boundaries
 
-This does not implement Phoenix wire compatibility, cross-node session storage, uploads, nested stateful live components, live navigation, async template expressions, user-task lifecycle hooks, or template dependency tracking. State and retry history do not survive process restart. Distributed deployment needs sticky routing or a shared live-session design. Hosted proxy behavior, Linux, and comparative performance have not been validated here.
+This does not implement Phoenix wire compatibility, cross-node session storage, uploads, nested stateful live components, navigation between live views without a page load, async template expressions, user-task lifecycle hooks, or template dependency tracking. State and retry history do not survive process restart. Distributed deployment needs sticky routing or a shared live-session design. Hosted proxy behavior, Linux, and comparative performance have not been validated here.
 
 See [the primary-source research](LiveViewResearch.md) for the lifecycle, protocol, and DOM decisions behind this implementation.

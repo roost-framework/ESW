@@ -12,8 +12,18 @@ public protocol Interactive: Sendable {
     /// Validates an event, performs authorized work, and returns the next state.
     /// Throwing preserves the previous state and render, but cannot undo external effects.
     func handleEvent(_ event: LiveEvent, state: State) async throws -> State
+    /// Updates the state for the page's URL, like Phoenix's `handle_params`. ESW calls it
+    /// after each mount when ``LiveContext/location`` is set, when the browser follows an
+    /// `esw-patch` link or goes back or forward to such a URL, and after a handler calls
+    /// ``LiveNavigation/patch(to:replace:)``. Validate the parameters here.
+    /// Default: the state, unchanged.
+    func handleParams(_ location: LiveLocation, state: State) async throws -> State
     /// Synchronously renders state, usually with the ESW `#live` macro.
     func render(_ state: State) -> ESWLiveRender
+}
+
+extension Interactive {
+    public func handleParams(_ location: LiveLocation, state: State) async throws -> State { state }
 }
 
 @available(*, deprecated, renamed: "Interactive")
@@ -25,13 +35,17 @@ public struct LiveContext: Sendable {
     public var parameters: [String: String]
     /// Trusted server-supplied data, never merged with browser event values.
     public var session: [String: String]
+    /// The URL of the page, which the adapter supplies to have
+    /// ``Interactive/handleParams(_:state:)`` run after each mount.
+    public var location: LiveLocation?
     /// False for the initial render, true for the first connected mount.
     public internal(set) var isConnected: Bool
 
     /// Creates inputs for an initial, disconnected mount.
-    public init(parameters: [String: String] = [:], session: [String: String] = [:]) {
+    public init(parameters: [String: String] = [:], session: [String: String] = [:], location: LiveLocation? = nil) {
         self.parameters = parameters
         self.session = session
+        self.location = location
         self.isConnected = false
     }
 }
@@ -129,6 +143,8 @@ public struct LiveUpdate: Codable, Equatable, Sendable {
     public let render: ESWLivePatch
     /// The acknowledged successful event, or nil for snapshots and failed-event updates.
     public let eventID: String?
+    /// A URL change the view asked for while handling the event, or nil.
+    public internal(set) var navigation: LiveNavigation? = nil
 }
 
 /// The opaque instance ID and initial render returned by a host mount.
