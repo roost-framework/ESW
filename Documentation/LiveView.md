@@ -106,6 +106,42 @@ Read `event.value("name")` for the first field value or `event.values["choice"]`
 
 Give forms, controls, and reorderable rows stable HTML IDs. The client preserves focus, selection, and dirty control values, including blurred controls. An acknowledgement releases only edits included in that event; newer edits remain protected. A native form reset, or `client.resetForm(form)`, restores the most recently rendered server values and cancels unsent debounced changes. It does not cancel events already sent or queued. Ignored regions are appropriate for independently managed widgets, not nested live views.
 
+A hook file is a plain ES module, so it can import a JavaScript library from a pinned CDN URL or from a copy the application serves; no bundler is needed. `mounted()` creates the widget, `updated()` runs when a render changes the element and reads its `data-*` attributes again, and `destroyed()` releases the widget. Draw in a child marked `esw-ignore` so renders keep it:
+
+```javascript
+import { registerHooks } from "/_live/assets/esw-live.js";
+import Chart from "https://cdn.jsdelivr.net/npm/chart.js@4.5.0/auto/+esm";
+
+const points = el => JSON.parse(el.dataset.points);
+
+registerHooks({
+  Chart: {
+    mounted() {
+      const data = points(this.el);
+      this.chart = new Chart(this.el.querySelector("canvas"), {
+        type: "line",
+        data: { labels: data.map(p => p.label), datasets: [{ data: data.map(p => p.value) }] },
+      });
+    },
+    updated() {
+      const data = points(this.el);
+      this.chart.data.labels = data.map(p => p.label);
+      this.chart.data.datasets[0].data = data.map(p => p.value);
+      this.chart.update();
+    },
+    destroyed() { this.chart.destroy(); },
+  },
+});
+```
+
+```html
+<div id="latency" esw-hook="Chart" data-points={pointsJSON}>
+  <canvas esw-ignore></canvas>
+</div>
+```
+
+`this.pushEvent("zoom", { level: "2" })` sends an event from a hook to the view. Serving vendored files, or an import map for bare names such as `"chart.js"`, is the adapter's concern.
+
 The live root exposes `data-esw-state`, `data-esw-revision`, and `aria-busy`. Subscribe directly to its `esw:status`, `esw:update`, `esw:error`, and cancelable `esw:reload` events for application UI. These custom events do not bubble. `esw:error` contains `detail.message`; no server exception details are sent to the browser. Controls are not automatically disabled. A no-op event still receives an acknowledgement and clears loading.
 
 ```javascript

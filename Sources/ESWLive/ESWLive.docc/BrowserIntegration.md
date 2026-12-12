@@ -201,6 +201,51 @@ replaces the element's content, so put the DOM a hook draws in a child marked
 `esw-ignore`. Give hooked elements a stable `id`. An error thrown by a hook is
 reported as an `esw:error` event.
 
+#### Use a JavaScript library in a hook
+
+ESW needs no bundler: a hook file is a plain ES module, so it can import a library
+from a CDN or from a copy your application serves. Pin the version. This hook draws
+the element's points with Chart.js:
+
+```javascript
+import { registerHooks } from "/_live/assets/esw-live.js";
+// Or a copy you serve, such as "/vendor/chart.js/auto.js".
+import Chart from "https://cdn.jsdelivr.net/npm/chart.js@4.5.0/auto/+esm";
+
+const points = el => JSON.parse(el.dataset.points);
+
+registerHooks({
+  Chart: {
+    mounted() {
+      const data = points(this.el);
+      this.chart = new Chart(this.el.querySelector("canvas"), {
+        type: "line",
+        data: { labels: data.map(p => p.label), datasets: [{ data: data.map(p => p.value) }] },
+      });
+    },
+    updated() {
+      const data = points(this.el);
+      this.chart.data.labels = data.map(p => p.label);
+      this.chart.data.datasets[0].data = data.map(p => p.value);
+      this.chart.update();
+    },
+    destroyed() { this.chart.destroy(); },
+  },
+});
+```
+
+```html
+<div id="latency" esw-hook="Chart" data-points={pointsJSON}>
+  <canvas esw-ignore></canvas>
+</div>
+```
+
+The view renders the data as a JSON string in a `data-*` attribute; `updated()` runs
+when that attribute changes and reads it again. The canvas is marked `esw-ignore`,
+so a render keeps what the library drew, and `destroyed()` releases the chart when
+the element leaves. How the application serves vendored files, or maps a bare
+name such as `"chart.js"` with an import map, is up to its adapter.
+
 The asset prefix above is an adapter convention; use the route installed by your
 application. `connectLiveViews()` reuses existing clients for roots it has already
 connected. Events queue until a connection is ready, with a 64-event browser limit.
