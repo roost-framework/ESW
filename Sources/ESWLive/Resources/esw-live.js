@@ -620,8 +620,12 @@ function headAssets(page) {
  */
 async function visit(url, mode = "push", page = null) {
   const target = new URL(url, location.href);
-  const full = () => (mode === "none" ? location.reload() : location.assign(target.href));
-  if (target.origin !== location.origin) { location.assign(target.href); return false; }
+  const full = () => {
+    if (mode === "replace") location.replace(target.href);
+    else if (mode === "none") location.reload();
+    else location.assign(target.href);
+  };
+  if (target.origin !== location.origin) { full(); return false; }
   shared.request?.abort();
   const request = shared.request = new AbortController();
   window.dispatchEvent(new CustomEvent("esw:page-loading-start", { detail: { url: target.href } }));
@@ -651,6 +655,11 @@ async function visit(url, mode = "push", page = null) {
   shared.path = here();
   shared.visited = true;
   document.title = next.title;
+  for (const name of ["lang", "dir"]) {
+    const value = next.documentElement.getAttribute(name);
+    if (value === null) document.documentElement.removeAttribute(name);
+    else document.documentElement.setAttribute(name, value);
+  }
   // The page's own inline head styles, such as scoped component styles, follow the page;
   // those a library added at run time stay.
   for (const style of document.head.querySelectorAll("style[data-esw-page]")) style.remove();

@@ -644,6 +644,7 @@ export async function checkPageNavigation(browser, url) {
     throw new Error(message);
   };
   const state = () => page.evaluate(() => [document.title, location.pathname + location.hash, window.marker, window.loading.join(",")]);
+  const language = () => page.evaluate(() => ["lang", "dir"].map(name => document.documentElement.getAttribute(name)));
   const arm = () => page.evaluate(() => {
     window.marker = "kept";
     window.loading = [];
@@ -656,11 +657,13 @@ export async function checkPageNavigation(browser, url) {
   await page.click("#to-b");
   await until(async () => await text() === "b", "an esw-navigate link swaps in the next page");
   assert.deepEqual(await state(), ["B", "/nav/b", "kept", "start,stop"]);
+  assert.deepEqual(await language(), ["ar", "rtl"]);
   assert.deepEqual(await page.evaluate(() => [window.oldRoot.dataset.eswState, document.querySelector("[data-esw-live]").dataset.eswState]), ["closed", "connecting"],
     "the old page's views close and the new ones connect");
   await page.goBack();
   await until(async () => await text() === "a", "back returns to the previous page");
   assert.deepEqual((await state()).slice(0, 3), ["A", "/nav/a", "kept"]);
+  assert.deepEqual(await language(), ["fr", "ltr"]);
   await page.goForward();
   await until(async () => await text() === "b", "forward returns to the next page");
   // A patched URL of a page that comes back: back to its first URL reaches its view again.
@@ -704,6 +707,15 @@ export async function checkPageNavigation(browser, url) {
   await page.evaluate(() => window.ESW.connectLiveViews()[0].apply({ revision: 1, render: { statics: ['<p id="page">b</p>'], dynamics: {} }, navigation: { kind: "navigate", url: "/nav/a#end" } }));
   await until(async () => await text() === "a", "a server navigation swaps in the page");
   assert.deepEqual((await state()).slice(0, 3), ["A", "/nav/a#end", "kept"]);
+  await page.click("#to-neutral");
+  await until(async () => await text() === "neutral", "the page without lang or dir opens");
+  assert.deepEqual(await language(), [null, null]);
+  const length = await page.evaluate(() => history.length);
+  await page.click("#replace-plain");
+  await until(async () => await text() === "plain", "replace loads the plain page in full");
+  assert.equal(await page.evaluate(() => history.length), length);
+  await page.goBack();
+  await until(async () => await text() === "a", "back skips the replaced page");
   for (const id of ["to-plain", "to-styled", "to-missing"]) {
     await page.goto(`${url}/nav/a`);
     await arm();

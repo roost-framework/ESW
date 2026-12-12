@@ -91,16 +91,18 @@ const assets = new Map(["esw-live.js", "live-render.js", "idiomorph.js"].map(nam
 ]));
 // Pages for checkPageNavigation: two live pages, a page without a live view, one with
 // other styles, and a missing one.
-const navPage = (title, body, style = "/nav/site.css") => `<!doctype html><html><head><title>${title}</title>`
+const navPage = (title, body, style = "/nav/site.css", attributes = "") => `<!doctype html><html ${attributes}><head><title>${title}</title>`
   + `<link rel="stylesheet" href="${style}"><script type="module" src="/_live/assets/esw-live.js"></script></head><body>`
   + '<nav><a id="to-a" href="/nav/a" esw-navigate>A</a> <a id="to-b" href="/nav/b" esw-navigate>B</a> '
+  + '<a id="to-neutral" href="/nav/neutral" esw-navigate>Neutral</a> <a id="replace-plain" href="/nav/plain" esw-navigate="replace">Replace</a> '
   + '<a id="to-plain" href="/nav/plain" esw-navigate>Plain</a> <a id="to-styled" href="/nav/styled" esw-navigate>Styled</a> '
   + `<a id="to-missing" href="/nav/missing" esw-navigate>Missing</a></nav>${body}<p id="end">End</p></body></html>`;
 const liveBody = (name) => `<div data-esw-live data-esw-stream="/_live/nav-${name}/stream" data-esw-event="/_live/nav-${name}/event"><p id="page">${name}</p>`
   + `<a id="patch-${name}" href="/nav/${name}?x=1" esw-patch>Patch</a></div><div style="height: 3000px"></div>`;
 const navPages = new Map([
-  ["/nav/a", navPage("A", liveBody("a"))],
-  ["/nav/b", navPage("B", liveBody("b"))],
+  ["/nav/a", navPage("A", liveBody("a"), "/nav/site.css", 'lang="fr" dir="ltr"')],
+  ["/nav/b", navPage("B", liveBody("b"), "/nav/site.css", 'lang="ar" dir="rtl"')],
+  ["/nav/neutral", navPage("Neutral", liveBody("neutral"))],
   ["/nav/plain", navPage("Plain", '<p id="page">plain</p>')],
   ["/nav/styled", navPage("Styled", liveBody("styled"), "/nav/other.css")],
 ]);
