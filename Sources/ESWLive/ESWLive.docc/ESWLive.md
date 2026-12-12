@@ -29,6 +29,9 @@ and the SSE stream, along with the application's session and CSRF checks.
 ### Application contract
 
 - ``Interactive``
+- ``CachedInteractive``
+- ``LiveRenderCache``
+- ``DuplicateLiveFragmentID``
 - ``LiveContext``
 - ``LiveEvent``
 - ``LiveLocation``

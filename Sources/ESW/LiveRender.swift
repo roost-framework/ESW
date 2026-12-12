@@ -41,8 +41,8 @@ public struct ESWLiveRender: Codable, Equatable, Sendable {
     /// Returns changes needed to advance this render to `next`.
     ///
     /// Equal static arrays produce changed dynamic values and keyed row patches.
-    /// A different static shape produces a full snapshot. Every template expression
-    /// still evaluates during rendering; this method compares rendered output.
+    /// A different static shape produces a full snapshot. The comparison uses
+    /// rendered output, including any fragments reused by the caller.
     public func diff(to next: ESWLiveRender) -> ESWLivePatch {
         guard statics == next.statics else { return next.snapshot }
         var changed: [String: String] = [:]

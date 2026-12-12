@@ -10,8 +10,8 @@ The strongest direction is HTML source with compiled Swift expressions, reusable
 
 Current coverage is summarized in the [README feature table](../README.md#feature-coverage-eex-heex-and-liveview).
 The implementation now also supports `:key` on `:for` elements/components, including
-nested keyed wire diffs in live templates. Every expression still evaluates on
-render; assign dependency tracking and general component render trees remain absent.
+nested keyed wire diffs in live templates. A `CachedInteractive` view can skip a fragment's computation by declaring
+its inputs. The template compiler leaves Swift dependency analysis to the author.
 The research and starting-state comparisons below describe the earlier baseline.
 
 | Reference | Relevant contract |

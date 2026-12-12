@@ -84,9 +84,9 @@ protocols are not interchangeable with Phoenix.
 | Browser transport | SSE updates and POST events; its own protocol |
 | Click, submit, change and debounce bindings | Implemented basic bindings |
 | Focus, selection, dirty-input preservation, reconnect and event retries | Implemented |
-| Incremental rendering | Changed dynamic values and nested row patches; `:if` and `:for` keep stable slots; every Swift expression still evaluates |
+| Incremental rendering | Changed dynamic values and nested row patches. `:if` and `:for` keep stable slots. `CachedInteractive` reuses selected fragments with equal inputs. |
 | Component render trees | Components that return `ESWLiveRender` are diffed value by value, with their immediate slot content; components that return `String` remain opaque fragments |
-| Assign dependency tracking | Missing |
+| Automatic assign dependency tracking | Fragment inputs are declared by the view |
 | Nested stateful live components, streams and live navigation | Missing |
 | Integrated live uploads, Phoenix-style JS hooks/commands and managed async assignments | Missing |
 

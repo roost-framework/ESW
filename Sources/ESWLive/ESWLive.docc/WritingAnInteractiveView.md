@@ -43,6 +43,39 @@ performing external effects.
 The formatter guard prevents SwiftFormat from removing a binding referenced only
 inside the template string.
 
+### Reuse a fragment between events
+
+Conform to ``CachedInteractive`` when part of a view takes significant work to render.
+Implement `render(_:cache:)` and pass the values that determine the fragment's output
+to ``LiveRenderCache/fragment(_:input:_:)`. For example, a dashboard can keep its
+ranked scores when an event changes only the selected tab.
+
+```swift
+// In a CachedInteractive dashboard whose State holds scores and selectedTab.
+func render(_ state: State, cache: inout LiveRenderCache) -> ESWLiveRender {
+    let ranking = cache.fragment("ranking", input: state.scores) { scores in
+        let ranked = scores.sorted(by: >)
+        return #live("<ol><li :for={score in ranked}>{score}</li></ol>")
+    }
+    return #live("<section><h2>{state.selectedTab}</h2>{ranking}</section>")
+}
+```
+
+The session calls the closure the first time and whenever its input changes. The
+disconnected and connected mounts each start fresh. Omitting a fragment for one
+render drops its entry, so a hidden section evaluates again when it returns.
+Each live instance owns its entries. A direct `render(_:)` outside a session
+produces a fresh snapshot.
+
+Give each computation a stable ID that is unique within one render. In a list,
+include the row's stable identifier. A duplicate causes the session to throw
+``DuplicateLiveFragmentID`` and retain its last committed render and cache.
+Inputs must be `Equatable` and `Sendable`. Capture a value snapshot of everything
+the closure reads, including locale, permissions or a data revision if they affect the
+result. A mutable reference compared by identity cannot detect in-place changes.
+The cost of comparing the input is paid on every call. Ordinary template expressions
+outside these fragments continue to run on each render.
+
 ### Exercise it without an HTTP server
 
 ```swift

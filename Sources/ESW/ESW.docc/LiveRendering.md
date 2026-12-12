@@ -54,8 +54,10 @@ syntax and render ordinary HTML.
 
 ### What changes are tracked
 
-Every Swift template expression runs on every render. The patch compares output
-strings; it does not track which state properties an expression reads.
+The template evaluates its Swift expressions when called. The patch compares their
+rendered output. The ESWLive runtime also offers `CachedInteractive` views, which
+can reuse a structured fragment when its explicitly supplied inputs compare equal.
+This works for fragments produced by either `#live` or a compiled file template.
 
 In live templates, every `:if` and unkeyed `:for` on an element or component also
 occupies one stable dynamic slot, encoded as a keyed comprehension. An unkeyed row

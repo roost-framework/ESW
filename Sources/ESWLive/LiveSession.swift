@@ -7,6 +7,7 @@ public actor LiveSession<View: Interactive> {
     private let view: View
     private let context: LiveContext
     private var state: View.State
+    private var renderCache = LiveRenderCache()
     private var rendered: ESWLiveRender
     private var revision = 0
     private var connected = false
@@ -30,7 +31,7 @@ public actor LiveSession<View: Interactive> {
     ///   - context: Server-supplied mount inputs.
     ///   - queueLimit: Maximum accepted operations, including the running one; must be positive.
     ///   - streamLimit: Maximum buffered updates for a subscriber; must be positive.
-    /// - Throws: An error from the view's initial mount.
+    /// - Throws: An error from the view's initial mount or duplicate fragment IDs in its render.
     public init(view: View, context: LiveContext = .init(), queueLimit: Int = 32, streamLimit: Int = 16) async throws {
         precondition(queueLimit > 0 && streamLimit > 0)
         self.view = view
@@ -40,7 +41,9 @@ public actor LiveSession<View: Interactive> {
         var initial = try await view.mount(context)
         if let location = context.location { initial = try await view.handleParams(location, state: initial) }
         self.state = initial
-        self.rendered = view.render(initial)
+        // The connected mount may load different data, even when its state compares equal.
+        var disconnectedCache = LiveRenderCache()
+        self.rendered = try disconnectedCache.render(view, initial)
     }
 
     /// The complete HTML of the latest committed state.
@@ -135,8 +138,8 @@ public actor LiveSession<View: Interactive> {
                 if let location = context.location { initial = try await view.handleParams(location, state: initial) }
                 try Task.checkCancellation()
                 guard !closed else { throw LiveError.closed }
+                rendered = try renderCache.render(view, initial)
                 state = initial
-                rendered = view.render(initial)
                 revision += 1
                 connected = true
             }
@@ -153,9 +156,13 @@ public actor LiveSession<View: Interactive> {
             // committed since the browser read its revision does not refuse it.
             if let base = event.baseRevision, base != revision, event.name != LiveLocation.paramsEvent { throw LiveError.stale }
             let next: View.State
+            let nextRender: ESWLiveRender
             let navigation = LiveNavigation.Request()
             do {
                 next = try await LiveNavigation.$requested.withValue(navigation) { try await apply(event) }
+                try Task.checkCancellation()
+                guard !closed else { throw LiveError.closed }
+                nextRender = try renderCache.render(view, next)
             } catch {
                 try Task.checkCancellation()
                 guard !closed else { throw LiveError.closed }
@@ -168,9 +175,6 @@ public actor LiveSession<View: Interactive> {
                 publish(update)
                 throw error
             }
-            try Task.checkCancellation()
-            guard !closed else { throw LiveError.closed }
-            let nextRender = view.render(next)
             let update = LiveUpdate(revision: revision + 1, baseRevision: revision,
                                     render: rendered.diff(to: nextRender), eventID: event.id,
                                     navigation: navigation.value, title: view.title(next))
