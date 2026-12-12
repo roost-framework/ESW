@@ -41,7 +41,7 @@ public struct LiveLocation: Equatable, Sendable {
 
 /// A change of URL that a view asks the browser to make, delivered with ``LiveUpdate``.
 ///
-/// Call ``patch(to:replace:)`` or ``redirect(to:)`` from
+/// Call ``patch(to:replace:)``, ``navigate(to:)`` or ``redirect(to:)`` from
 /// ``Interactive/handleEvent(_:state:)``.
 public struct LiveNavigation: Codable, Equatable, Sendable {
     /// How the browser changes the URL.
@@ -52,6 +52,9 @@ public struct LiveNavigation: Codable, Equatable, Sendable {
         case replace
         /// Loads the URL as a new page.
         case redirect
+        /// Fetches the URL and swaps in its page without a full load, keeping the browser's
+        /// scripts and styles.
+        case navigate
     }
 
     /// How the browser changes the URL.
@@ -59,7 +62,8 @@ public struct LiveNavigation: Codable, Equatable, Sendable {
     /// A path on this site, with its query.
     public let url: String
 
-    /// Creates a navigation. Handlers call ``patch(to:replace:)`` or ``redirect(to:)`` instead.
+    /// Creates a navigation. Handlers call ``patch(to:replace:)``, ``navigate(to:)`` or
+    /// ``redirect(to:)`` instead.
     public init(kind: Kind, url: String) {
         self.kind = kind
         self.url = url
@@ -88,6 +92,20 @@ public struct LiveNavigation: Codable, Equatable, Sendable {
     ///   keeps a `return_to` parameter from sending the user to another site.
     public static func redirect(to url: String) throws {
         try request(.redirect, url)
+    }
+
+    /// Opens another page once the event completes, like Phoenix's `push_navigate`: the
+    /// browser fetches the URL and swaps in its `<body>` without reloading scripts and
+    /// styles, and the live views of that page mount and connect. The browser loads the
+    /// page in full instead when it has no live view, its stylesheets or head scripts
+    /// differ, or the request fails. ``Interactive/handleParams(_:state:)`` does not run
+    /// for this URL, which belongs to the next page's view.
+    ///
+    /// The last call in a handler wins. Outside a handler, it has no effect.
+    /// - Parameter url: A path on this site, with its query.
+    /// - Throws: ``LiveError/invalidEvent`` unless `url` is a path on this site.
+    public static func navigate(to url: String) throws {
+        try request(.navigate, url)
     }
 
     private static func request(_ kind: Kind, _ url: String) throws {

@@ -562,3 +562,116 @@ export async function checkHooks(page) {
   assert.deepEqual(result.errors, ["broken hook"], "a failing hook reports an error and spares the others");
   console.log("PASS: hooks mount when registered late, mount, push events, update on change only, destroy on removal and teardown, contain errors");
 }
+
+// Copies of the client loaded from different URLs share one registry, so a hooks file can
+// import registerHooks from any of them, or use window.ESW.
+export async function checkSharedHooks(page) {
+  await queuedClient(page, "shared-probe", '<div id="s-1" esw-hook="Shared">1</div>');
+  const result = await page.evaluate(async () => {
+    const log = [];
+    const copy = await import("/_live/assets/esw-live.js?copy=1");
+    copy.registerHooks({ Shared: { mounted() { log.push(this.el.id); } } });
+    const reused = copy.connectLiveViews(document).includes(window.probe);
+    window.ESW.registerHooks({ Global: { mounted() { log.push(this.el.id); } } });
+    window.probe.apply({ revision: 2, render: { statics: ['<div id="s-1" esw-hook="Shared">1</div><div id="s-2" esw-hook="Global">2</div>'], dynamics: {} } });
+    return { log, reused, api: typeof window.ESW.connectLiveViews };
+  });
+  await closeProbe(page);
+  assert.deepEqual(result.log, ["s-1", "s-2"], "a hook registered through another copy or window.ESW mounts");
+  assert.equal(result.reused, true, "another copy reuses the clients already connected");
+  assert.equal(result.api, "function");
+  console.log("PASS: copies of the client share hooks and clients; window.ESW registers hooks");
+}
+
+// esw-confirm asks before a click, a submit or a patch link sends anything.
+export async function checkConfirm(page) {
+  await queuedClient(page, "confirm-probe", '<button id="c-delete" esw-click="delete" esw-confirm="Delete it?">Delete</button>'
+    + '<form id="c-form" esw-submit="save" esw-confirm="Save?"><input name="title" value="x"><button id="c-save">Save</button></form>'
+    + '<a id="c-patch" href="/items?page=3" esw-patch esw-confirm="Leave?">Page 3</a>');
+  const result = await page.evaluate(async () => {
+    const asked = [];
+    let answer = false;
+    window.confirm = message => { asked.push(message); return answer; };
+    const click = id => document.getElementById(id).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+    const start = location.pathname + location.search;
+    click("c-delete"); document.getElementById("c-form").requestSubmit(); click("c-patch");
+    const refused = [window.sent(), location.pathname + location.search === start];
+    answer = true;
+    click("c-delete"); document.getElementById("c-form").requestSubmit();
+    const accepted = window.sent().map(([name]) => name);
+    history.replaceState(null, "", "/");
+    return { asked, refused, accepted };
+  });
+  await closeProbe(page);
+  assert.deepEqual(result.asked, ["Delete it?", "Save?", "Leave?", "Delete it?", "Save?"]);
+  assert.deepEqual(result.refused, [[], true], "a refused confirmation sends nothing and keeps the URL");
+  assert.deepEqual(result.accepted, ["delete", "save"]);
+  console.log("PASS: esw-confirm on clicks, submits and patch links");
+}
+
+// esw-click-away sends its event when a click lands outside the visible element.
+export async function checkClickAway(page) {
+  await queuedClient(page, "away-probe", '<div id="a-menu" esw-click-away="close" esw-value-id="menu">Menu <button id="a-inside">Item</button></div>'
+    + '<div id="a-hidden" esw-click-away="hidden" hidden>Hidden</div><p id="a-outside">Outside</p>');
+  const result = await page.evaluate(async () => {
+    const click = element => element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+    click(document.getElementById("a-inside"));
+    const inside = window.sent();
+    click(document.getElementById("a-outside"));
+    const outside = window.sent();
+    click(document.body);
+    const page = window.sent();
+    return { inside, outside, page };
+  });
+  await closeProbe(page);
+  assert.deepEqual(result.inside, [], "a click inside the element sends nothing");
+  assert.deepEqual(result.outside, [["close", { id: ["menu"] }]], "a hidden element does not react");
+  assert.deepEqual(result.page, [["close", { id: ["menu"] }]], "a click outside the root counts too");
+  console.log("PASS: esw-click-away inside, outside, outside the root, hidden elements");
+}
+
+// esw-navigate links and server navigations swap in the next page without a full load,
+// back and forward return, and anything the swap cannot keep loads in full.
+export async function checkPageNavigation(browser, url) {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const text = () => page.locator("#page").textContent();
+  const until = async (check, message) => {
+    const end = Date.now() + 5000;
+    while (Date.now() < end) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 25)); }
+    throw new Error(message);
+  };
+  const state = () => page.evaluate(() => [document.title, location.pathname + location.hash, window.marker, window.loading.join(",")]);
+  const arm = () => page.evaluate(() => {
+    window.marker = "kept";
+    window.loading = [];
+    for (const name of ["esw:page-loading-start", "esw:page-loading-stop"]) window.addEventListener(name, () => window.loading.push(name.slice(17)));
+    window.oldRoot = document.querySelector("[data-esw-live]");
+  });
+
+  await page.goto(`${url}/nav/a`);
+  await arm();
+  await page.click("#to-b");
+  await until(async () => await text() === "b", "an esw-navigate link swaps in the next page");
+  assert.deepEqual(await state(), ["B", "/nav/b", "kept", "start,stop"]);
+  assert.deepEqual(await page.evaluate(() => [window.oldRoot.dataset.eswState, document.querySelector("[data-esw-live]").dataset.eswState]), ["closed", "connecting"],
+    "the old page's views close and the new ones connect");
+  await page.goBack();
+  await until(async () => await text() === "a", "back returns to the previous page");
+  assert.deepEqual((await state()).slice(0, 3), ["A", "/nav/a", "kept"]);
+  await page.goForward();
+  await until(async () => await text() === "b", "forward returns to the next page");
+  await page.evaluate(() => window.ESW.connectLiveViews()[0].apply({ revision: 1, render: { statics: ['<p id="page">b</p>'], dynamics: {} }, navigation: { kind: "navigate", url: "/nav/a#end" } }));
+  await until(async () => await text() === "a", "a server navigation swaps in the page");
+  assert.deepEqual((await state()).slice(0, 3), ["A", "/nav/a#end", "kept"]);
+  for (const id of ["to-plain", "to-styled", "to-missing"]) {
+    await page.goto(`${url}/nav/a`);
+    await arm();
+    await page.click(`#${id}`);
+    await until(async () => await page.evaluate(() => window.marker === undefined), `${id} loads the page in full`);
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("PASS: esw-navigate and server navigation swap pages, back/forward, loading events; plain, restyled and failed pages load in full");
+}

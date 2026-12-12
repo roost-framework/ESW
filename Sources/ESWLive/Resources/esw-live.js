@@ -1,12 +1,15 @@
 import { Idiomorph } from "./idiomorph.js";
 import { applyRenderPatch, renderHTML } from "./live-render.js";
 
-const clients = new WeakMap();
+// Copies of this module loaded from different URLs, such as the page's own script and a
+// hooks file that imports it from another path, share one set of clients and hooks.
+const shared = globalThis.__eswLive ??= { clients: new WeakMap(), hooks: new Map(), started: false };
+const clients = shared.clients;
 const reloadKey = "esw:live-reload";
 // The event that carries a new URL to the view's handleParams.
 const paramsEvent = "esw:params";
 // Hook definitions by name, which registerHooks fills.
-const hookDefinitions = new Map();
+const hookDefinitions = shared.hooks;
 
 /** One live root, one ordered event queue, and one revisioned render cache. */
 export class LiveClient {
@@ -74,6 +77,8 @@ export class LiveClient {
     this.windowKey = event => this.key(event, true);
     window.addEventListener("keydown", this.windowKey);
     window.addEventListener("keyup", this.windowKey);
+    this.clickAway = event => this.away(event);
+    document.addEventListener("click", this.clickAway);
     this.connect();
     this.syncHooks();
   }
@@ -180,12 +185,14 @@ export class LiveClient {
     const target = new URL(url, location.href);
     if (target.origin !== location.origin) { this.fail(new Error("Live navigation must stay on this site")); return; }
     if (kind === "redirect") location.assign(target.href);
+    else if (kind === "navigate") visit(target.href);
     else if (kind === "patch" || kind === "replace") this.patch(target.href, kind === "replace");
   }
 
   patch(url, replace) {
-    history[replace ? "replaceState" : "pushState"](null, "", url);
+    history[replace ? "replaceState" : "pushState"]({ eswPage: shared.page }, "", url);
     this.location = here();
+    shared.path = location.pathname;
     this.navigates = true;
   }
 
@@ -251,6 +258,7 @@ export class LiveClient {
       const target = new URL(link.href);
       if (target.origin !== location.origin) return;
       event.preventDefault();
+      if (!confirmed(link)) return;
       this.patch(target.href, link.getAttribute("esw-patch") === "replace");
       this.push(paramsEvent, { url: [this.location] });
       return;
@@ -258,7 +266,7 @@ export class LiveClient {
     const element = this.binding(event.target, "esw-click");
     if (!element || element.disabled) return;
     event.preventDefault();
-    if (this.throttled(element)) return;
+    if (!confirmed(element) || this.throttled(element)) return;
     this.push(element.getAttribute("esw-click"), this.bindingValues(element), [], [], [[element, "esw-click-loading"]]);
   }
 
@@ -269,6 +277,16 @@ export class LiveClient {
       if (attribute.name.startsWith("esw-value-")) values[attribute.name.slice(10)] = [attribute.value];
     }
     return values;
+  }
+
+  /** esw-click-away: a click anywhere outside a visible element sends its event. */
+  away(event) {
+    if (this.detached() || this.disposed || this.expired) return;
+    for (const element of this.root.querySelectorAll("[esw-click-away]")) {
+      if (element.closest("[data-esw-live]") !== this.root || element.contains(event.target)) continue;
+      if (!element.getClientRects().length || this.throttled(element)) continue;
+      this.push(element.getAttribute("esw-click-away"), this.bindingValues(element), [], [], [[element, "esw-click-away-loading"]]);
+    }
   }
 
   /** A root removed without dispose, as when an outer render drops it, stops listening to the window. */
@@ -412,6 +430,7 @@ export class LiveClient {
     const form = this.binding(event.target, "esw-submit");
     if (!(form instanceof HTMLFormElement)) return;
     event.preventDefault();
+    if (!confirmed(event.submitter?.hasAttribute("esw-confirm") ? event.submitter : form)) return;
     clearTimeout(this.timers.get(form));
     this.timers.delete(form);
     for (const name of this.editable(form)) this.usedNames(form).add(name);
@@ -545,6 +564,7 @@ export class LiveClient {
     window.removeEventListener("popstate", this.popstate);
     window.removeEventListener("keydown", this.windowKey);
     window.removeEventListener("keyup", this.windowKey);
+    document.removeEventListener("click", this.clickAway);
     for (const item of this.queue) this.finishLoading(item.loading);
     this.queue.length = 0;
     for (const hook of this.hooks.values()) this.callHook(hook.instance, "destroyed");
@@ -562,6 +582,99 @@ export class LiveClient {
 function here() { return location.pathname + location.search; }
 
 function isControl(element) { return element instanceof Element && element.matches("input, select, textarea"); }
+
+/** Whether the user accepts the element's esw-confirm question; true without one. */
+function confirmed(element) {
+  const question = element.getAttribute("esw-confirm");
+  return question == null || window.confirm(question);
+}
+
+/** The head's stylesheets and scripts: a page that needs others loads in full. */
+function headAssets(page) {
+  return [...page.head.querySelectorAll('link[rel~="stylesheet"][href], script[src]')]
+    .map(element => element.getAttribute("href") ?? element.getAttribute("src")).sort().join("\n");
+}
+
+/**
+ * Opens a page of this site without a full load, like Phoenix's live navigation: fetches
+ * it, closes this page's live views, swaps in its <body>, title and head styles, and
+ * connects its live views. A page without a live view, with other stylesheets or head
+ * scripts, or that fails to load, loads in full instead. `mode` is "push" or "replace"
+ * for a new history entry, or "none" when going back or forward to `page`.
+ */
+async function visit(url, mode = "push", page = null) {
+  const target = new URL(url, location.href);
+  const full = () => (mode === "none" ? location.reload() : location.assign(target.href));
+  if (target.origin !== location.origin) { location.assign(target.href); return; }
+  shared.request?.abort();
+  const request = shared.request = new AbortController();
+  window.dispatchEvent(new CustomEvent("esw:page-loading-start", { detail: { url: target.href } }));
+  let html, final;
+  try {
+    const response = await fetch(target.href, { credentials: "same-origin", signal: request.signal, headers: { Accept: "text/html" } });
+    final = new URL(response.url || target.href);
+    if (!response.ok || final.origin !== location.origin || !/text\/html/i.test(response.headers.get("Content-Type") ?? "")) throw new Error("Not a page");
+    html = await response.text();
+  } catch (error) {
+    if (request.signal.aborted) return;
+    full();
+    return;
+  }
+  if (request !== shared.request) return;
+  shared.request = null;
+  const next = new DOMParser().parseFromString(html, "text/html");
+  if (!next.querySelector("[data-esw-live]") || headAssets(next) !== headAssets(document)) { full(); return; }
+  final.hash = target.hash;
+  for (const root of document.querySelectorAll("[data-esw-live]")) clients.get(root)?.dispose();
+  if (mode === "none") shared.page = page;
+  else {
+    shared.page = ++shared.pages;
+    history[mode === "replace" ? "replaceState" : "pushState"]({ eswPage: shared.page }, "", final.href);
+  }
+  shared.path = location.pathname;
+  shared.visited = true;
+  document.title = next.title;
+  // Inline head styles, such as a page's scoped component styles, follow the page.
+  for (const style of document.head.querySelectorAll("style")) style.remove();
+  for (const style of next.head.querySelectorAll("style")) document.head.append(document.adoptNode(style));
+  document.body.replaceWith(document.adoptNode(next.body));
+  connectLiveViews();
+  const anchor = final.hash && document.getElementById(decodeURIComponent(final.hash.slice(1)));
+  if (anchor) anchor.scrollIntoView();
+  else if (mode !== "none") window.scrollTo(0, 0);
+  document.body.querySelector("[autofocus]")?.focus();
+  window.dispatchEvent(new CustomEvent("esw:page-loading-stop", { detail: { url: location.href } }));
+}
+
+/** Follows an esw-navigate link anywhere on the page. */
+function navigateLink(event) {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = event.target instanceof Element ? event.target.closest("a[esw-navigate]") : null;
+  if (!link?.href || (link.target && link.target !== "_self") || link.hasAttribute("download")) return;
+  const target = new URL(link.href);
+  if (target.origin !== location.origin) return;
+  // Another fragment of this URL stays the browser's.
+  if (target.hash && target.pathname + target.search === here()) return;
+  event.preventDefault();
+  if (!confirmed(link)) return;
+  visit(target.href, link.getAttribute("esw-navigate") === "replace" ? "replace" : "push");
+}
+
+/** Back and forward to an entry of another page swaps that page in again. */
+function returnToPage(event) {
+  const page = event.state?.eswPage;
+  if (page === undefined || page === null) {
+    // An entry the browser made for a fragment: only one on another path needs its page.
+    if (!shared.visited || location.pathname === shared.path) return;
+    for (const root of document.querySelectorAll("[data-esw-live]")) clients.get(root)?.dispose();
+    visit(location.href, "none", ++shared.pages).then(() => history.replaceState({ eswPage: shared.page }, ""));
+    return;
+  }
+  if (page === shared.page) { shared.path = location.pathname; return; }
+  // Before the views of this page hear the same popstate and send it to the wrong view.
+  for (const root of document.querySelectorAll("[data-esw-live]")) clients.get(root)?.dispose();
+  visit(location.href, "none", page);
+}
 
 /**
  * Registers hooks by name: `esw-hook="Chart"` on an element runs `Chart.mounted()` when it
@@ -594,10 +707,24 @@ export function connectLiveViews(scope = document) {
   });
 }
 
-if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => connectLiveViews(), { once: true });
-else connectLiveViews();
-window.addEventListener("pagehide", () => {
-  for (const root of document.querySelectorAll("[data-esw-live]")) clients.get(root)?.dispose();
-});
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reloadExpired(); });
-window.addEventListener("pageshow", event => { if (event.persisted) connectLiveViews(); });
+if (!shared.started) {
+  shared.started = true;
+  // Each history entry this page makes names its page, so that back and forward know when
+  // to swap pages. A state the application set itself is kept.
+  const state = history.state;
+  shared.page = shared.pages = 0;
+  if (typeof state?.eswPage === "number") shared.page = shared.pages = state.eswPage;
+  else if (state === null || (typeof state === "object" && !Array.isArray(state))) history.replaceState({ ...state, eswPage: 0 }, "");
+  shared.path = location.pathname;
+  globalThis.ESW ??= { registerHooks, connectLiveViews, navigate: url => visit(url) };
+  // Registered before any client, so that a page swap closes its views before they hear popstate.
+  window.addEventListener("popstate", returnToPage);
+  document.addEventListener("click", navigateLink);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => connectLiveViews(), { once: true });
+  else connectLiveViews();
+  window.addEventListener("pagehide", () => {
+    for (const root of document.querySelectorAll("[data-esw-live]")) clients.get(root)?.dispose();
+  });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reloadExpired(); });
+  window.addEventListener("pageshow", event => { if (event.persisted) connectLiveViews(); });
+}

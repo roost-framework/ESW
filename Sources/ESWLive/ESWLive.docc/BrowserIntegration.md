@@ -55,11 +55,14 @@ Avoid exposing server exception details in browser error responses.
 | `esw-debounce="300"` | Changes that delay; clamped to 0–5,000 ms. |
 | `esw-ignore` | Preserves an existing element's attributes and children during morphing. Its parent can still remove it. |
 | `esw-patch` on a link | Changes the URL without loading a page and sends it to ``Interactive/handleParams(_:state:)``. `esw-patch="replace"` replaces the history entry instead of adding one. |
+| `esw-navigate` on a link | Opens another live page without a full load; it works anywhere on the page, such as in the layout's menu. `esw-navigate="replace"` replaces the history entry. |
+| `esw-confirm="Delete this monitor?"` | Asks this question before an `esw-click`, `esw-submit`, `esw-patch` or `esw-navigate` does anything; on a submit button, it applies to that button. |
+| `esw-click-away="close"` | Sends an event when a click lands outside the element while it is visible, such as to close a menu. |
 | `esw-keydown="search"`, `esw-keyup` | Sends the key, in `values["key"]`, when it is pressed or released in the element or one of its controls, with the control's value in `values["value"]`. |
 | `esw-window-keydown`, `esw-window-keyup` | The same for a key pressed anywhere on the page, such as a shortcut. |
 | `esw-key="Escape"` | Limits a key binding to one key, ignoring case. |
 | `esw-focus="name"`, `esw-blur="name"` | Sends an event when the element or one of its controls gains or loses focus, with the control's value. |
-| `esw-throttle="500"` | Sends the first click, key, focus or blur event at once, then drops the element's next ones for that many milliseconds; clamped to 0–5,000 ms. |
+| `esw-throttle="500"` | Sends the first click, click-away, key, focus or blur event at once, then drops the element's next ones for that many milliseconds; clamped to 0–5,000 ms. |
 | `esw-disable-with="Saving…"` | On a submit button, or on an `esw-click` button: disables it and shows this text until the event completes. |
 | `esw-hook="Chart"` | Runs the JavaScript hook registered under that name when the element appears, changes, and leaves. |
 
@@ -144,8 +147,27 @@ already shows the new URL, and a handler that throws keeps the previous state.
 
 A patch keeps the page and its live instance, so only use it between URLs that the
 same view renders. A plain link loads its page as usual. To leave the view after an
-event, such as a save, call ``LiveNavigation/redirect(to:)``. Both accept only a
-path on the same site, so a `return_to` parameter cannot send the user elsewhere.
+event, such as a save, call ``LiveNavigation/navigate(to:)`` or
+``LiveNavigation/redirect(to:)``. Each accepts only a path on the same site, so a
+`return_to` parameter cannot send the user elsewhere.
+
+### Move between live pages
+
+An `esw-navigate` link, or ``LiveNavigation/navigate(to:)`` from a handler, opens
+another page like Phoenix's live navigation: the client fetches the page, closes the
+current page's live views, swaps in the new `<body>`, title and inline head styles,
+and connects the new page's views. Scripts and stylesheets already loaded stay, so
+hooks keep working and nothing flashes. Back and forward swap the pages again.
+
+```html
+<nav><a href="/monitors" esw-navigate>Monitors</a> <a href="/incidents" esw-navigate>Incidents</a></nav>
+```
+
+The client loads the page in full instead, as a plain link would, when the page has
+no live view, links other stylesheets or head scripts, answers with an error, or
+redirects to another site. Scripts inside the new `<body>` do not run, so load
+scripts from the `<head>`. The window receives `esw:page-loading-start` and
+`esw:page-loading-stop` events around a swap, for a progress bar.
 
 ### Set the page title
 
@@ -196,7 +218,9 @@ registerHooks({
 ```
 
 `this.el` is the element, and `this.pushEvent("zoom", { level: "2" })` sends an event
-to the view. `updated()` runs after a render that changes the element. A render
+to the view. Every copy of the client shares one registry, so a hooks file can import
+`registerHooks` from any URL that serves `esw-live.js`, or call
+`window.ESW.registerHooks` without importing anything. `updated()` runs after a render that changes the element. A render
 replaces the element's content, so put the DOM a hook draws in a child marked
 `esw-ignore`. Give hooked elements a stable `id`. An error thrown by a hook is
 reported as an `esw:error` event.

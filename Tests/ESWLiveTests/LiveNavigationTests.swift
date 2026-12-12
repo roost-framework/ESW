@@ -31,6 +31,8 @@ private struct Pager: Interactive {
         case "first": try LiveNavigation.patch(to: "/items?page=1", replace: true)
         case "leave": try LiveNavigation.redirect(to: "/done")
         case "escape": try LiveNavigation.redirect(to: "https://evil.example/")
+        case "open": try LiveNavigation.navigate(to: "/monitors/7?tab=checks")
+        case "stray": try LiveNavigation.navigate(to: "//evil.example/")
         default: break
         }
         return next
@@ -119,6 +121,16 @@ struct LiveNavigationTests {
         #expect(leave.navigation == LiveNavigation(kind: .redirect, url: "/done"))
         await #expect(throws: LiveError.invalidEvent) { try await session.handle(LiveEvent(name: "escape")) }
         #expect(await session.html == "<p> 0  1</p>")
+    }
+
+    @Test func aHandlerNavigatesToAnotherViewWithoutRunningHandleParams() async throws {
+        let session = try await LiveSession(view: Pager(), context: LiveContext(location: LiveLocation(url: "/items?page=2")))
+        _ = try await session.connect()
+        let open = try await session.handle(LiveEvent(name: "open"))
+        #expect(open.navigation == LiveNavigation(kind: .navigate, url: "/monitors/7?tab=checks"))
+        // The URL belongs to another view, which mounts in the browser's next page.
+        #expect(await session.html == "<p>/items 2  1</p>")
+        await #expect(throws: LiveError.invalidEvent) { try await session.handle(LiveEvent(name: "stray")) }
     }
 
     @Test func anUpdateEncodesItsNavigationOnlyWhenThereIsOne() async throws {

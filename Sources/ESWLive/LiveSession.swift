@@ -195,7 +195,7 @@ public actor LiveSession<View: Interactive> {
         } else {
             next = try await view.handleEvent(event, state: state)
         }
-        guard let navigation = LiveNavigation.requested?.value, navigation.kind != .redirect, navigation.url != current,
+        guard let navigation = LiveNavigation.requested?.value, navigation.kind == .patch || navigation.kind == .replace, navigation.url != current,
               let location = LiveLocation(url: navigation.url) else { return next }
         return try await view.handleParams(location, state: next)
     }

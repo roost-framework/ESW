@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { applyRenderPatch, renderHTML } from "../Sources/ESWLive/Resources/live-render.js";
-import { checkClientDOM, checkUnusedFields, checkTitle, checkNavigation, checkNavigationWithTwoRoots, checkKeyboardAndFocus, checkLoading, checkHooks, checkExpiryReload } from "./client.mjs";
+import { checkClientDOM, checkUnusedFields, checkTitle, checkNavigation, checkNavigationWithTwoRoots, checkKeyboardAndFocus, checkLoading, checkHooks, checkExpiryReload, checkSharedHooks, checkConfirm, checkClickAway, checkPageNavigation } from "./client.mjs";
 
 const fixture = fileURLToPath(new URL("../Fixtures/PluginConsumer", import.meta.url));
 const output = execFileSync("swift", ["run", "--disable-sandbox", "App", "--keyed-wire"], {
@@ -89,9 +89,32 @@ console.log("PASS: live component and its slot content, title, branch, slot valu
 const assets = new Map(["esw-live.js", "live-render.js", "idiomorph.js"].map(name => [
   `/_live/assets/${name}`, readFileSync(new URL(`../Sources/ESWLive/Resources/${name}`, import.meta.url)),
 ]));
+// Pages for checkPageNavigation: two live pages, a page without a live view, one with
+// other styles, and a missing one.
+const navPage = (title, body, style = "/nav/site.css") => `<!doctype html><html><head><title>${title}</title>`
+  + `<link rel="stylesheet" href="${style}"><script type="module" src="/_live/assets/esw-live.js"></script></head><body>`
+  + '<nav><a id="to-a" href="/nav/a" esw-navigate>A</a> <a id="to-b" href="/nav/b" esw-navigate>B</a> '
+  + '<a id="to-plain" href="/nav/plain" esw-navigate>Plain</a> <a id="to-styled" href="/nav/styled" esw-navigate>Styled</a> '
+  + `<a id="to-missing" href="/nav/missing" esw-navigate>Missing</a></nav>${body}<p id="end">End</p></body></html>`;
+const liveBody = (name) => `<div data-esw-live data-esw-stream="/_live/nav-${name}/stream" data-esw-event="/_live/nav-${name}/event"><p id="page">${name}</p></div>`;
+const navPages = new Map([
+  ["/nav/a", navPage("A", liveBody("a"))],
+  ["/nav/b", navPage("B", liveBody("b"))],
+  ["/nav/plain", navPage("Plain", '<p id="page">plain</p>')],
+  ["/nav/styled", navPage("Styled", liveBody("styled"), "/nav/other.css")],
+]);
 const server = createServer((request, response) => {
-  if (assets.has(request.url)) {
-    response.writeHead(200, { "Content-Type": "text/javascript" }).end(assets.get(request.url));
+  const path = request.url.split("?")[0];
+  if (assets.has(path)) {
+    response.writeHead(200, { "Content-Type": "text/javascript" }).end(assets.get(path));
+  } else if (navPages.has(path)) {
+    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(navPages.get(path));
+  } else if (path.endsWith(".css")) {
+    response.writeHead(200, { "Content-Type": "text/css" }).end("body { margin: 0 }");
+  } else if (path === "/nav/missing") {
+    response.writeHead(404, { "Content-Type": "text/html" }).end("<!doctype html><title>Missing</title><p>Not found</p>");
+  } else if (path.startsWith("/_live/nav-") && path.endsWith("/stream")) {
+    response.writeHead(200, { "Content-Type": "text/event-stream" }); // Stays open, as a live stream does.
   } else if (request.url === "/") {
     response.writeHead(200, { "Content-Type": "text/html" }).end("<!doctype html><html><body></body></html>");
   } else {
@@ -115,6 +138,9 @@ try {
   await checkKeyboardAndFocus(page);
   await checkLoading(page);
   await checkHooks(page);
+  await checkSharedHooks(page);
+  await checkConfirm(page);
+  await checkClickAway(page);
   const result = await page.evaluate(async updates => {
     const { LiveClient } = await import("/_live/assets/esw-live.js");
     const root = document.createElement("div");
@@ -159,7 +185,9 @@ try {
   assert.deepEqual(errors, []);
   console.log("PASS: real browser keyed updates, row identity, focused draft/selection, escaped text, deletion, clear, retry, recovery");
   await checkExpiryReload(browser, `http://127.0.0.1:${server.address().port}`);
+  await checkPageNavigation(browser, `http://127.0.0.1:${server.address().port}`);
 } finally {
   await browser?.close();
+  server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));
 }

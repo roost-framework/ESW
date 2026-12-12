@@ -94,6 +94,9 @@ Use the `authorize` initializer closure to check access at HTTP mount and on eac
 | `esw-debounce="300"` | Configures the change delay in milliseconds, bounded to 0–5000. |
 | `esw-ignore` | Preserves an existing element's attributes and contents during morphing. Its parent can still remove it. |
 | `esw-patch` on a link | Changes the URL without loading a page and sends it to `handleParams`; `esw-patch="replace"` replaces the history entry. |
+| `esw-navigate` on a link | Opens another live page without a full load, from anywhere on the page; `esw-navigate="replace"` replaces the history entry. |
+| `esw-confirm="Delete it?"` | Asks before an `esw-click`, `esw-submit`, `esw-patch` or `esw-navigate` does anything. |
+| `esw-click-away="close"` | Sends an event when a click lands outside the visible element. |
 | `esw-keydown="search"`, `esw-keyup` | Sends the key, in `values["key"]`, when it is pressed or released in the element or one of its controls, with the control's value in `values["value"]`. |
 | `esw-window-keydown`, `esw-window-keyup` | The same for a key pressed anywhere on the page, such as a shortcut. |
 | `esw-key="Escape"` | Limits a key binding to one key, ignoring case. |
@@ -140,7 +143,9 @@ registerHooks({
 </div>
 ```
 
-`this.pushEvent("zoom", { level: "2" })` sends an event from a hook to the view. Serving vendored files, or an import map for bare names such as `"chart.js"`, is the adapter's concern.
+`this.pushEvent("zoom", { level: "2" })` sends an event from a hook to the view. Every copy of the client shares one hook registry, so `registerHooks` can come from any URL that serves `esw-live.js`, or from `window.ESW.registerHooks`.
+
+`esw-navigate` links and `LiveNavigation.navigate(to:)` move between live pages without a full load: the client fetches the page, closes the current views, swaps in the new `<body>`, title and inline head styles, and connects the new views; back and forward swap again. A page without a live view, with other stylesheets or head scripts, or that fails, loads in full. Scripts in the new `<body>` do not run. The window receives `esw:page-loading-start` and `esw:page-loading-stop` around a swap. Serving vendored files, or an import map for bare names such as `"chart.js"`, is the adapter's concern.
 
 The live root exposes `data-esw-state`, `data-esw-revision`, and `aria-busy`. Subscribe directly to its `esw:status`, `esw:update`, `esw:error`, and cancelable `esw:reload` events for application UI. These custom events do not bubble. `esw:error` contains `detail.message`; no server exception details are sent to the browser. Controls are not automatically disabled. A no-op event still receives an acknowledgement and clears loading.
 
@@ -231,6 +236,6 @@ Coverage includes compiled live templates and typed slots, escaping, dynamic/sha
 
 ## Boundaries
 
-This does not implement Phoenix wire compatibility, cross-node session storage, uploads, nested stateful live components, navigation between live views without a page load, async template expressions, user-task lifecycle hooks, or template dependency tracking. State and retry history do not survive process restart. Distributed deployment needs sticky routing or a shared live-session design. Hosted proxy behavior, Linux, and comparative performance have not been validated here.
+This does not implement Phoenix wire compatibility, cross-node session storage, uploads, nested stateful live components, async template expressions, user-task lifecycle hooks, or template dependency tracking. State and retry history do not survive process restart. Distributed deployment needs sticky routing or a shared live-session design. Hosted proxy behavior, Linux, and comparative performance have not been validated here.
 
 See [the primary-source research](LiveViewResearch.md) for the lifecycle, protocol, and DOM decisions behind this implementation.
