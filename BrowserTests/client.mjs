@@ -639,7 +639,8 @@ export async function checkPageNavigation(browser, url) {
   const text = () => page.locator("#page").textContent();
   const until = async (check, message) => {
     const end = Date.now() + 5000;
-    while (Date.now() < end) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 25)); }
+    // A full load in progress destroys the page's context: try again once the next page is there.
+    while (Date.now() < end) { if (await check().catch(() => false)) return; await new Promise(resolve => setTimeout(resolve, 25)); }
     throw new Error(message);
   };
   const state = () => page.evaluate(() => [document.title, location.pathname + location.hash, window.marker, window.loading.join(",")]);
@@ -662,6 +663,44 @@ export async function checkPageNavigation(browser, url) {
   assert.deepEqual((await state()).slice(0, 3), ["A", "/nav/a", "kept"]);
   await page.goForward();
   await until(async () => await text() === "b", "forward returns to the next page");
+  // A patched URL of a page that comes back: back to its first URL reaches its view again.
+  await page.goBack();
+  await until(async () => await text() === "a", "back returns to the first page");
+  await page.click("#patch-a");
+  await page.click("#to-b");
+  await until(async () => await text() === "b", "the next page opens after a patch");
+  await page.goBack();
+  await until(async () => await text() === "a" && await page.evaluate(() => location.search === "?x=1"), "back returns to the patched URL");
+  await page.goBack();
+  await until(async () => await page.evaluate(() => location.search === ""), "back reaches the page's first URL");
+  assert.deepEqual(await page.evaluate(() => window.ESW.connectLiveViews()[0].queue.map(item => item.event.values.url?.[0])), ["/nav/a"],
+    "the view of a page that came back hears back and forward between its URLs");
+  // Back and forward while the previous page loads: the page that ends up shown matches the URL and is live.
+  await page.goForward();
+  await until(async () => await page.evaluate(() => location.search === "?x=1"), "forward to the patched URL");
+  await page.goForward();
+  await until(async () => await text() === "b", "forward to the next page");
+  await page.evaluate(() => { history.back(); setTimeout(() => history.forward(), 30); });
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.deepEqual(await page.evaluate(() => [location.pathname, document.querySelector("#page").textContent, document.querySelector("[data-esw-live]").dataset.eswState]),
+    ["/nav/b", "b", "connecting"], "a back pressed during a load gives way to the forward that follows");
+  // Scroll comes back with the page, and what a library adds to the head stays.
+  await page.goBack();
+  await until(async () => await page.evaluate(() => location.search === "?x=1" && document.querySelector("#page").textContent === "a"), "back to the patched page");
+  await page.evaluate(() => {
+    const style = document.createElement("style"); style.id = "library"; document.head.append(style);
+    const link = document.createElement("link"); link.rel = "stylesheet"; link.href = "/nav/runtime.css"; document.head.append(link);
+    window.scrollTo(0, 1000);
+  });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  await page.click("#to-b");
+  await until(async () => await text() === "b", "a page whose head a library changed still swaps");
+  assert.deepEqual(await page.evaluate(() => [window.marker, Boolean(document.getElementById("library")), window.scrollY]), ["kept", true, 0]);
+  await page.goBack();
+  await until(async () => await text() === "a", "back after a scroll");
+  await until(async () => await page.evaluate(() => window.scrollY === 1000), "back restores the page's scroll position");
+  await page.goForward();
+  await until(async () => await text() === "b", "forward again");
   await page.evaluate(() => window.ESW.connectLiveViews()[0].apply({ revision: 1, render: { statics: ['<p id="page">b</p>'], dynamics: {} }, navigation: { kind: "navigate", url: "/nav/a#end" } }));
   await until(async () => await text() === "a", "a server navigation swaps in the page");
   assert.deepEqual((await state()).slice(0, 3), ["A", "/nav/a#end", "kept"]);
@@ -673,5 +712,5 @@ export async function checkPageNavigation(browser, url) {
   }
   assert.deepEqual(errors, []);
   await page.close();
-  console.log("PASS: esw-navigate and server navigation swap pages, back/forward, loading events; plain, restyled and failed pages load in full");
+  console.log("PASS: esw-navigate and server navigation swap pages, back/forward across pages and patches, back during a load, scroll, library head changes, loading events; plain, restyled and failed pages load in full");
 }

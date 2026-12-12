@@ -3,7 +3,11 @@ import { applyRenderPatch, renderHTML } from "./live-render.js";
 
 // Copies of this module loaded from different URLs, such as the page's own script and a
 // hooks file that imports it from another path, share one set of clients and hooks.
-const shared = globalThis.__eswLive ??= { clients: new WeakMap(), hooks: new Map(), started: false };
+const shared = globalThis.__eswLive ??= {
+  clients: new WeakMap(), hooks: new Map(), started: false,
+  // For each page id: the positions of the roots that changed the URL, and the scroll position.
+  patched: new Map(), scrolls: new Map(),
+};
 const clients = shared.clients;
 const reloadKey = "esw:live-reload";
 // The event that carries a new URL to the view's handleParams.
@@ -64,7 +68,8 @@ export class LiveClient {
     // Back and forward to a URL of this page: the view gets the URL, the page stays. Only a
     // root that changed the URL itself takes part, so a side panel on the same page is left alone.
     this.location = here();
-    this.navigates = false;
+    // A page that comes back with back or forward remembers which of its roots changed the URL.
+    this.navigates = shared.patched.get(shared.page)?.has(rootPosition(root)) ?? false;
     this.popstate = () => {
       if (this.detached() || !this.navigates || this.disposed || this.expired) return;
       if (here() === this.location) return; // Only the fragment changed.
@@ -192,8 +197,10 @@ export class LiveClient {
   patch(url, replace) {
     history[replace ? "replaceState" : "pushState"]({ eswPage: shared.page }, "", url);
     this.location = here();
-    shared.path = location.pathname;
+    shared.path = here();
     this.navigates = true;
+    if (!shared.patched.has(shared.page)) shared.patched.set(shared.page, new Set());
+    shared.patched.get(shared.page).add(rootPosition(this.root));
   }
 
   morph(statics, dynamics, keyed = this.keyed) {
@@ -589,6 +596,15 @@ function confirmed(element) {
   return question == null || window.confirm(question);
 }
 
+/** Where a root stands among the page's live roots, the same each time the page is served. */
+function rootPosition(root) { return [...document.querySelectorAll("[data-esw-live]")].indexOf(root); }
+
+/** Closes the page's live views, as before a swap. */
+function closeViews() {
+  for (const root of document.querySelectorAll("[data-esw-live]")) clients.get(root)?.dispose();
+  shared.closed = true;
+}
+
 /** The head's stylesheets and scripts: a page that needs others loads in full. */
 function headAssets(page) {
   return [...page.head.querySelectorAll('link[rel~="stylesheet"][href], script[src]')]
@@ -605,7 +621,7 @@ function headAssets(page) {
 async function visit(url, mode = "push", page = null) {
   const target = new URL(url, location.href);
   const full = () => (mode === "none" ? location.reload() : location.assign(target.href));
-  if (target.origin !== location.origin) { location.assign(target.href); return; }
+  if (target.origin !== location.origin) { location.assign(target.href); return false; }
   shared.request?.abort();
   const request = shared.request = new AbortController();
   window.dispatchEvent(new CustomEvent("esw:page-loading-start", { detail: { url: target.href } }));
@@ -616,34 +632,41 @@ async function visit(url, mode = "push", page = null) {
     if (!response.ok || final.origin !== location.origin || !/text\/html/i.test(response.headers.get("Content-Type") ?? "")) throw new Error("Not a page");
     html = await response.text();
   } catch (error) {
-    if (request.signal.aborted) return;
+    if (request.signal.aborted) return false;
     full();
-    return;
+    return false;
   }
-  if (request !== shared.request) return;
+  if (request !== shared.request) return false;
   shared.request = null;
   const next = new DOMParser().parseFromString(html, "text/html");
-  if (!next.querySelector("[data-esw-live]") || headAssets(next) !== headAssets(document)) { full(); return; }
+  // Compared with the head the server sent, not with what libraries added since.
+  if (!next.querySelector("[data-esw-live]") || headAssets(next) !== shared.assets) { full(); return false; }
   final.hash = target.hash;
-  for (const root of document.querySelectorAll("[data-esw-live]")) clients.get(root)?.dispose();
+  closeViews();
   if (mode === "none") shared.page = page;
   else {
     shared.page = ++shared.pages;
     history[mode === "replace" ? "replaceState" : "pushState"]({ eswPage: shared.page }, "", final.href);
   }
-  shared.path = location.pathname;
+  shared.path = here();
   shared.visited = true;
   document.title = next.title;
-  // Inline head styles, such as a page's scoped component styles, follow the page.
-  for (const style of document.head.querySelectorAll("style")) style.remove();
-  for (const style of next.head.querySelectorAll("style")) document.head.append(document.adoptNode(style));
+  // The page's own inline head styles, such as scoped component styles, follow the page;
+  // those a library added at run time stay.
+  for (const style of document.head.querySelectorAll("style[data-esw-page]")) style.remove();
+  for (const style of next.head.querySelectorAll("style")) {
+    style.setAttribute("data-esw-page", "");
+    document.head.append(document.adoptNode(style));
+  }
   document.body.replaceWith(document.adoptNode(next.body));
   connectLiveViews();
+  shared.closed = false;
   const anchor = final.hash && document.getElementById(decodeURIComponent(final.hash.slice(1)));
   if (anchor) anchor.scrollIntoView();
-  else if (mode !== "none") window.scrollTo(0, 0);
+  else window.scrollTo(0, mode === "none" ? shared.scrolls.get(page) ?? 0 : 0);
   document.body.querySelector("[autofocus]")?.focus();
   window.dispatchEvent(new CustomEvent("esw:page-loading-stop", { detail: { url: location.href } }));
+  return true;
 }
 
 /** Follows an esw-navigate link anywhere on the page. */
@@ -662,17 +685,22 @@ function navigateLink(event) {
 
 /** Back and forward to an entry of another page swaps that page in again. */
 function returnToPage(event) {
+  // A page still loading gives way: the entry the user moved to now decides.
+  shared.request?.abort();
+  shared.request = null;
   const page = event.state?.eswPage;
   if (page === undefined || page === null) {
-    // An entry the browser made for a fragment: only one on another path needs its page.
-    if (!shared.visited || location.pathname === shared.path) return;
-    for (const root of document.querySelectorAll("[data-esw-live]")) clients.get(root)?.dispose();
-    visit(location.href, "none", ++shared.pages).then(() => history.replaceState({ eswPage: shared.page }, ""));
+    // An entry the browser made for a fragment: only one of another URL needs its page.
+    if (!shared.visited || (here() === shared.path && !shared.closed)) return;
+    closeViews();
+    const id = ++shared.pages;
+    visit(location.href, "none", id).then(done => { if (done) history.replaceState({ eswPage: id }, ""); });
     return;
   }
-  if (page === shared.page) { shared.path = location.pathname; return; }
+  // The views on screen still belong to this entry's page: they follow its URL themselves.
+  if (page === shared.page && !shared.closed) { shared.path = here(); return; }
   // Before the views of this page hear the same popstate and send it to the wrong view.
-  for (const root of document.querySelectorAll("[data-esw-live]")) clients.get(root)?.dispose();
+  closeViews();
   visit(location.href, "none", page);
 }
 
@@ -715,7 +743,14 @@ if (!shared.started) {
   shared.page = shared.pages = 0;
   if (typeof state?.eswPage === "number") shared.page = shared.pages = state.eswPage;
   else if (state === null || (typeof state === "object" && !Array.isArray(state))) history.replaceState({ ...state, eswPage: 0 }, "");
-  shared.path = location.pathname;
+  shared.path = here();
+  shared.closed = false;
+  // The head as the server sent it: what libraries add later does not count against a swap.
+  shared.assets = headAssets(document);
+  for (const style of document.head.querySelectorAll("style")) style.setAttribute("data-esw-page", "");
+  // The scroll position of each page, for back and forward. Scrolling the browser does
+  // while a page is closed or loading belongs to no page.
+  window.addEventListener("scroll", () => { if (!shared.closed && !shared.request) shared.scrolls.set(shared.page, window.scrollY); }, { passive: true });
   globalThis.ESW ??= { registerHooks, connectLiveViews, navigate: url => visit(url) };
   // Registered before any client, so that a page swap closes its views before they hear popstate.
   window.addEventListener("popstate", returnToPage);

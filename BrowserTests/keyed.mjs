@@ -96,7 +96,8 @@ const navPage = (title, body, style = "/nav/site.css") => `<!doctype html><html>
   + '<nav><a id="to-a" href="/nav/a" esw-navigate>A</a> <a id="to-b" href="/nav/b" esw-navigate>B</a> '
   + '<a id="to-plain" href="/nav/plain" esw-navigate>Plain</a> <a id="to-styled" href="/nav/styled" esw-navigate>Styled</a> '
   + `<a id="to-missing" href="/nav/missing" esw-navigate>Missing</a></nav>${body}<p id="end">End</p></body></html>`;
-const liveBody = (name) => `<div data-esw-live data-esw-stream="/_live/nav-${name}/stream" data-esw-event="/_live/nav-${name}/event"><p id="page">${name}</p></div>`;
+const liveBody = (name) => `<div data-esw-live data-esw-stream="/_live/nav-${name}/stream" data-esw-event="/_live/nav-${name}/event"><p id="page">${name}</p>`
+  + `<a id="patch-${name}" href="/nav/${name}?x=1" esw-patch>Patch</a></div><div style="height: 3000px"></div>`;
 const navPages = new Map([
   ["/nav/a", navPage("A", liveBody("a"))],
   ["/nav/b", navPage("B", liveBody("b"))],
@@ -108,7 +109,8 @@ const server = createServer((request, response) => {
   if (assets.has(path)) {
     response.writeHead(200, { "Content-Type": "text/javascript" }).end(assets.get(path));
   } else if (navPages.has(path)) {
-    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(navPages.get(path));
+    // Slow enough that a test can press back and forward while a page loads.
+    setTimeout(() => response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(navPages.get(path)), 100);
   } else if (path.endsWith(".css")) {
     response.writeHead(200, { "Content-Type": "text/css" }).end("body { margin: 0 }");
   } else if (path === "/nav/missing") {
