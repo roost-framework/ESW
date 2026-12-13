@@ -32,9 +32,9 @@ to a server adapter such as the Roost playground.
 
 ### Inline macros
 
-- ``esw(_:)``
-- ``hesw(_:)``
-- ``live(_:)``
+- ``esw(_:using:)``
+- ``hesw(_:using:)``
+- ``live(_:using:)``
 
 ### Typed template views
 

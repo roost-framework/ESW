@@ -65,8 +65,9 @@ public macro render(_ templatePath: String) -> String =
 ///     </ul>
 ///     """))
 /// ```
+/// Supply template-only identifiers with `using:` to keep them visible to formatters.
 @freestanding(expression)
-public macro esw(_ template: String) -> String =
+public macro esw(_ template: String, using names: Any...) -> String =
     #externalMacro(module: "ESWMacros", type: "InlineESWMacro")
 
 /// HESW, HTML-aware ESW: balanced tags, `{expression}`, dynamic attributes,
@@ -80,8 +81,9 @@ public macro esw(_ template: String) -> String =
 /// The argument must be a string literal without Swift string interpolation.
 /// Values come from the surrounding Swift scope. Use `{value}` for dynamic text
 /// and `title={value}` for dynamic attributes.
+/// Supply template-only identifiers with `using:` to keep them visible to formatters.
 @freestanding(expression)
-public macro hesw(_ template: String) -> String =
+public macro hesw(_ template: String, using names: Any...) -> String =
     #externalMacro(module: "ESWMacros", type: "InlineESWMacro")
 
 @available(*, deprecated, renamed: "hesw")
@@ -91,10 +93,11 @@ public macro heex(_ template: String) -> String =
 
 /// Compiles HESW into a structured snapshot suitable for live DOM updates.
 ///
-/// Authoring and escaping rules match ``hesw(_:)``. The result separates literal
+/// Authoring and escaping rules match ``hesw(_:using:)``. The result separates literal
 /// HTML from dynamic strings; ``ESWLiveRender/html`` produces a complete page
 /// fragment and ``ESWLiveRender/diff(to:)`` computes output changes.
 /// The `ESWLive` module supplies state and event handling separately.
+/// Supply template-only identifiers with `using:` to keep them visible to formatters.
 @freestanding(expression)
-public macro live(_ template: String) -> ESWLiveRender =
+public macro live(_ template: String, using names: Any...) -> ESWLiveRender =
     #externalMacro(module: "ESWMacros", type: "InlineESWMacro")

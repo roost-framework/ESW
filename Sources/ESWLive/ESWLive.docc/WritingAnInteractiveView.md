@@ -35,6 +35,10 @@ struct Counter: Interactive {
 }
 ```
 
+For a parameter used only inside a template, `#live("<p>{count}</p>", using: count)`
+also keeps the Swift reference visible to SwiftFormat. This works even for an
+unlabelled parameter such as `_ count: Int`.
+
 The view and its associated state must be `Sendable`. Prefer value types for
 state; return a new value from each event handler. Mount and handlers can await
 I/O. Rendering is synchronous. Authorize domain operations in the handler before

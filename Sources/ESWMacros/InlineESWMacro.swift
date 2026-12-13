@@ -30,6 +30,14 @@ public struct InlineESWMacro: ExpressionMacro {
             throw ESWMacroError("\(macroName): the template must be a string literal, not a variable")
         }
 
+        // These names make template-only parameters visible to source formatters.
+        // Never silently discard an expression that might have side effects.
+        for argument in node.arguments.dropFirst() {
+            guard argument.expression.is(DeclReferenceExprSyntax.self) else {
+                throw ESWMacroError("using: expects a variable name, such as state")
+            }
+        }
+
         // Reject Swift string interpolations inside the template
         for segment in lit.segments {
             if segment.as(ExpressionSegmentSyntax.self) != nil {

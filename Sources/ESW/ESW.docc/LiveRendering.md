@@ -6,7 +6,7 @@ Produce output snapshots and patches without coupling templates to an HTTP trans
 
 ### Render a snapshot
 
-The ``live(_:)`` macro uses HTML-aware syntax and escaping, but returns
+The ``live(_:using:)`` macro uses HTML-aware syntax and escaping, but returns
 ``ESWLiveRender`` instead of `String`:
 
 ```swift

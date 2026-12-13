@@ -27,7 +27,7 @@ name. Application source imports the `ESW` module.
 
 ### Render a fragment
 
-An inline ``hesw(_:)`` template captures values from its surrounding Swift scope:
+An inline ``hesw(_:using:)`` template captures values from its surrounding Swift scope:
 
 ```swift
 import ESW

@@ -10,7 +10,21 @@ Some formatters consider a parameter unused when its only references occur insid
 a template string. SwiftFormat's `unusedArguments` rule then rewrites `content:` as
 `content _:` and `_ count:` as `_:`, and the build fails with "cannot find 'content' in
 scope" inside the macro expansion. When the label survives, as in `content _:`, the
-macro adds a warning that names it. Guard that declaration when using SwiftFormat:
+macro adds a warning that names it. If both names are gone, Swift syntax
+alone cannot recover the original identifier. Supply the template's names
+as Swift arguments so SwiftFormat can see them before it edits the declaration.
+
+```swift
+func render(_ count: Int) -> ESWLiveRender {
+    #live("<p>{count}</p>", using: count)
+}
+```
+
+`#esw`, `#hesw` and `#live` accept one or more identifiers after `using:`.
+They exist only at compile time. Keep the references in the template as
+usual. The macro rejects calls such as `using: load()`.
+
+For older versions or whole files, guard the declaration in SwiftFormat.
 
 ```swift
 // swiftformat:disable:next unusedArguments

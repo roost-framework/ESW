@@ -288,3 +288,13 @@ struct LiveRenderTests {
         }
     }
 }
+
+@Test func templateOnlyParametersAreVisibleToFormatters() {
+    func render(_ count: Int, _ label: String) -> ESWLiveRender {
+        #live("<p>{label} {count}</p>", using: count, label)
+    }
+    let value = "<x>"
+    #expect(render(2, "Items").html == "<p>Items 2</p>")
+    #expect(#hesw("<b>{value}</b>", using: value) == "<b>&lt;x&gt;</b>")
+    #expect(#esw("<%= value %>", using: value) == "&lt;x&gt;")
+}
