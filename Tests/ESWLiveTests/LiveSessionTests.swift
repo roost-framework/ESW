@@ -65,6 +65,32 @@ private func eventually(_ condition: () async -> Bool) async throws -> Bool {
 
 @Suite("Live session lifecycle")
 struct LiveSessionTests {
+    private final class Request: Sendable {}
+    @TaskLocal private static var request: Request?
+
+    @Test func timersDoNotKeepTheMountRequestAlive() async throws {
+        let host = LiveHost(Counter())
+        weak var retained: Request?
+        try await Self.$request.withValue(Request()) {
+            retained = Self.request
+            _ = try await host.mount(owner: "alice")
+        }
+        #expect(retained == nil)
+        #expect(await host.count == 1)
+        await host.shutdown()
+    }
+
+    @Test func ownerSlotsAreReleasedOnRemovalAndInvalidation() async throws {
+        let host = LiveHost(Counter(), ownerCapacity: 1)
+        let first = try await host.mount(owner: "alice")
+        try await host.remove(first.id, owner: "alice")
+        _ = try await host.mount(owner: "alice")
+        await host.invalidate(owner: "alice")
+        _ = try await host.mount(owner: "alice")
+        #expect(await host.count == 1)
+        await host.shutdown()
+    }
+
     @Test func everyUpdateCarriesTheTitleOfItsState() async throws {
         let host = LiveHost(TitledCounter())
         let mount = try await host.mount(owner: "ada")

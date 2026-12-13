@@ -254,7 +254,7 @@ public actor LiveSession<View: Interactive> {
         }
         guard idleTimer == nil else { return }
         let token = UUID()
-        idleTimer = (token, Task { [weak self] in
+        idleTimer = (token, Task.detached { [weak self] in
             do { try await Task.sleep(for: idleGrace) } catch { return }
             await self?.idleTimerFired(token)
         })

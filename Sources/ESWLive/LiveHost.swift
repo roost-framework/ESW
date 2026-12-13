@@ -6,13 +6,13 @@ import Foundation
 public actor LiveHost<View: Interactive> {
     private struct Entry: Sendable {
         let owner: String
-        let sequence: Int
         let session: LiveSession<View>
         let expiry: Task<Void, Never>
     }
-    private struct PendingMount {
-        let owner: String
-        var valid = true
+    private struct Owner {
+        var ids: [String] = [] // oldest first
+        var pending: Set<UUID> = []
+        var count: Int { ids.count + pending.count }
     }
     private let view: View
     private let capacity: Int
@@ -20,8 +20,9 @@ public actor LiveHost<View: Interactive> {
     private let idleTimeout: Duration
     private let ownerCapacity: Int
     private var entries: [String: Entry] = [:]
-    private var mounted = 0
-    private var pendingMounts: [UUID: PendingMount] = [:]
+    private var owners: [String: Owner] = [:]
+    private enum Reservation { case pending, revoked }
+    private var reservations: [UUID: Reservation] = [:]
     private var closed = false
 
     /// Creates a registry for one view type.
@@ -56,31 +57,38 @@ public actor LiveHost<View: Interactive> {
     public func mount(owner: String, context: LiveContext = .init()) async throws -> LiveMount {
         guard !closed else { throw LiveError.closed }
         guard !owner.isEmpty else { throw LiveError.unauthorized }
-        while entries.values.count(where: { $0.owner == owner })
-                + pendingMounts.values.count(where: { $0.owner == owner }) >= ownerCapacity {
+        while (owners[owner]?.count ?? 0) >= ownerCapacity {
             guard await evictIdle(owner: owner) else { throw LiveError.capacity }
         }
         guard !closed else { throw LiveError.closed }
-        guard entries.count + pendingMounts.count < capacity else { throw LiveError.capacity }
+        guard entries.count + reservations.count < capacity else { throw LiveError.capacity }
         let reservation = UUID()
-        pendingMounts[reservation] = PendingMount(owner: owner)
-        defer { pendingMounts.removeValue(forKey: reservation) }
+        owners[owner, default: Owner()].pending.insert(reservation)
+        reservations[reservation] = .pending
+        defer {
+            reservations[reservation] = nil
+            owners[owner]?.pending.remove(reservation)
+            if owners[owner]?.count == 0 { owners[owner] = nil }
+        }
         let session = try await LiveSession(view: view, context: context)
         let render = await session.snapshot
         let title = await session.title
-        guard !Task.isCancelled, pendingMounts[reservation]?.valid == true, !closed else {
+        guard !Task.isCancelled, reservations[reservation] == .pending, !closed else {
             await session.close()
             try Task.checkCancellation()
             throw LiveError.closed
         }
         let id = UUID().uuidString
         let lifetime = lifetime
-        let expiry = Task { [weak self] in
+        // Timers outlive the HTTP request. Do not retain its task-local values.
+        let expiry = Task.detached { [weak self] in
             do { try await Task.sleep(for: lifetime) } catch { return }
             await self?.expire(id)
         }
-        mounted += 1
-        entries[id] = Entry(owner: owner, sequence: mounted, session: session, expiry: expiry)
+        owners[owner]?.pending.remove(reservation)
+        reservations[reservation] = nil
+        owners[owner]?.ids.append(id)
+        entries[id] = Entry(owner: owner, session: session, expiry: expiry)
         // A no-op if invalidation or shutdown closes the session during this call.
         await session.expireWhenIdle(after: idleTimeout) { [weak self] in Task { await self?.expire(id) } }
         return LiveMount(id: id, render: render, title: title)
@@ -118,6 +126,8 @@ public actor LiveHost<View: Interactive> {
         closed = true
         let current = entries
         entries.removeAll()
+        owners.removeAll()
+        reservations.removeAll()
         for entry in current.values {
             entry.expiry.cancel()
             await entry.session.close()
@@ -128,12 +138,12 @@ public actor LiveHost<View: Interactive> {
     public func invalidate(owner: String) async {
         // Keep reservations counted until suspended mounts return, but prevent
         // those mounts from registering after the owner's access was revoked.
-        for id in pendingMounts.keys where pendingMounts[id]?.owner == owner {
-            pendingMounts[id]?.valid = false
-        }
-        let ids = entries.compactMap { $0.value.owner == owner ? $0.key : nil }
-        let revoked = ids.compactMap { entries.removeValue(forKey: $0) }
-        for entry in revoked {
+        guard let slots = owners[owner] else { return }
+        for id in slots.pending { reservations[id] = .revoked }
+        owners[owner]?.ids.removeAll()
+        if slots.pending.isEmpty { owners[owner] = nil }
+        let removed = slots.ids.compactMap { entries.removeValue(forKey: $0) }
+        for entry in removed {
             entry.expiry.cancel()
             await entry.session.close()
         }
@@ -147,8 +157,8 @@ public actor LiveHost<View: Interactive> {
 
     /// Closes the owner's oldest instance without a subscriber, if there is one.
     private func evictIdle(owner: String) async -> Bool {
-        let candidates = entries.filter { $0.value.owner == owner }.sorted { $0.value.sequence < $1.value.sequence }
-        for (id, entry) in candidates where await entry.session.closeIfIdle() {
+        for id in owners[owner]?.ids ?? [] {
+            guard let entry = entries[id], await entry.session.closeIfIdle() else { continue }
             await expire(id)
             return true
         }
@@ -157,6 +167,8 @@ public actor LiveHost<View: Interactive> {
 
     private func expire(_ id: String) async {
         guard let entry = entries.removeValue(forKey: id) else { return }
+        owners[entry.owner]?.ids.removeAll { $0 == id }
+        if owners[entry.owner]?.count == 0 { owners[entry.owner] = nil }
         entry.expiry.cancel()
         await entry.session.close()
     }
