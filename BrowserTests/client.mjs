@@ -761,19 +761,29 @@ export async function checkDialogs(page) {
   assert.equal(await page.evaluate(() => document.activeElement.id), "dialog-open");
   const closed = await page.evaluate(() => {
     const { client, root, update } = window.dialogProbe;
-    update(4);
-    const stayedClosed = !root.querySelector("dialog").open;
+    // A client without native dialogs must still patch ordinary elements.
+    const Dialog = window.HTMLDialogElement;
+    try {
+      delete window.HTMLDialogElement;
+      update(4);
+    } finally {
+      window.HTMLDialogElement = Dialog;
+    }
+    const stayedClosed = !root.querySelector("dialog").open && root.querySelector("output").textContent === "4";
+    root.querySelector("dialog").show();
+    update(5);
+    const nonModalClosed = !root.querySelector("dialog").open;
     root.querySelector("dialog").showModal();
-    update(5, "", "replacement");
+    update(6, "", "replacement");
     const replaced = !root.querySelector("dialog").open;
     root.querySelector("dialog").showModal();
-    update(6, "", null);
+    update(7, "", null);
     const removed = !root.querySelector("dialog");
     client.dispose();
     root.remove();
     delete window.dialogProbe;
-    return { stayedClosed, replaced, removed };
+    return { stayedClosed, nonModalClosed, replaced, removed };
   });
-  assert.deepEqual(closed, { stayedClosed: true, replaced: true, removed: true });
+  assert.deepEqual(closed, { stayedClosed: true, nonModalClosed: true, replaced: true, removed: true });
   console.log("PASS: modal focus, draft and validation across updates, Escape, replacement and removal");
 }
