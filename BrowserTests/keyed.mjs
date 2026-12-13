@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { applyRenderPatch, renderHTML } from "../Sources/ESWLive/Resources/live-render.js";
-import { checkDialogs, checkClientDOM, checkUnusedFields, checkTitle, checkNavigation, checkNavigationWithTwoRoots, checkKeyboardAndFocus, checkLoading, checkHooks, checkExpiryReload, checkSharedHooks, checkConfirm, checkClickAway, checkPageNavigation } from "./client.mjs";
+import { checkDialogs, checkClientDOM, checkInterruptedEvent, checkUnusedFields, checkTitle, checkNavigation, checkNavigationWithTwoRoots, checkKeyboardAndFocus, checkLoading, checkHooks, checkExpiryReload, checkSharedHooks, checkConfirm, checkClickAway, checkPageNavigation } from "./client.mjs";
 
 const fixture = fileURLToPath(new URL("../Fixtures/PluginConsumer", import.meta.url));
 const output = execFileSync("swift", ["run", "--disable-sandbox", "App", "--keyed-wire"], {
@@ -117,6 +117,9 @@ const server = createServer((request, response) => {
     response.writeHead(200, { "Content-Type": "text/css" }).end("body { margin: 0 }");
   } else if (path === "/nav/missing") {
     response.writeHead(404, { "Content-Type": "text/html" }).end("<!doctype html><title>Missing</title><p>Not found</p>");
+  } else if (path === "/_live/interrupted/stream") {
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    response.write('event: update\ndata: {"revision":1,"render":{"statics":["ready"],"dynamics":{}}}\n\n');
   } else if (path.startsWith("/_live/nav-") && path.endsWith("/stream")) {
     response.writeHead(200, { "Content-Type": "text/event-stream" }); // Stays open, as a live stream does.
   } else if (request.url === "/") {
@@ -135,6 +138,7 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await checkClientDOM(page);
+  await checkInterruptedEvent(page);
   await checkDialogs(page);
   await checkUnusedFields(page);
   await checkTitle(page);

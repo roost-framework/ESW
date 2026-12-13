@@ -282,6 +282,13 @@ The asset prefix above is an adapter convention; use the route installed by your
 application. `connectLiveViews()` reuses existing clients for roots it has already
 connected. Events queue until a connection is ready, with a 64-event browser limit.
 
+If the browser goes offline or a POST has not returned a complete response
+within 15 seconds, the client aborts the request. It keeps the queued event
+and retries with the original ID and base revision after reconnecting.
+The server may already have committed it. Deduplication is scoped to the
+same live instance. Use durable idempotency keys for external side effects
+that must survive a process restart.
+
 The root exposes `data-esw-state`, `data-esw-revision`, and `aria-busy`, plus
 `esw:status`, `esw:update`, `esw:error`, and cancelable `esw:reload` custom events. Listen on the root because
 these events do not bubble. Controls are disabled only by `esw-disable-with`.

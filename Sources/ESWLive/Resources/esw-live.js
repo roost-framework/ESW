@@ -62,7 +62,11 @@ export class LiveClient {
     for (const [name, handler] of Object.entries(this.handlers)) root.addEventListener(name, handler);
     this.offline = () => {
       if (this.expired) return;
-      this.source?.close(); clearTimeout(this.retryTimer); this.status("disconnected");
+      this.source?.close();
+      this.source = null; // Ignore queued callbacks from the stream we closed.
+      this.request?.abort();
+      clearTimeout(this.retryTimer);
+      this.status("disconnected");
     };
     this.online = () => this.resync();
     // Back and forward to a URL of this page: the view gets the URL, the page stays. Only a
@@ -145,6 +149,7 @@ export class LiveClient {
   resync() {
     if (this.disposed || this.expired) return;
     this.source?.close();
+    this.source = null;
     this.status("resyncing");
     clearTimeout(this.retryTimer);
     this.resyncDelay = Math.min((this.resyncDelay ?? 125) * 2, 5000);
@@ -519,28 +524,34 @@ export class LiveClient {
         this.pending = item;
         item.event.baseRevision ??= this.revision;
         let response, reply;
+        // A half-open POST can otherwise block every subsequent event, even
+        // after the stream has reconnected. Retry the original ID and revision.
+        const request = this.request = new AbortController();
+        const timeout = setTimeout(() => request.abort(), 15_000);
         try {
-          this.request = new AbortController();
           response = await fetch(this.eventURL, {
             method: "POST", credentials: "same-origin",
-            signal: this.request.signal,
+            signal: request.signal,
             headers: { "Content-Type": "application/json", "X-CSRF-Token": this.root.dataset.eswCsrf },
             body: JSON.stringify(item.event),
           });
           try { reply = await response.json(); }
           catch (error) {
-            if (response.ok) throw error;
+            if (response.ok || request.signal.aborted) throw error;
             // Middleware may return an HTML error before the adapter runs.
             reply = { error: `Live event failed (${response.status})` };
           }
         } catch (error) {
-          if (this.disposed || this.expired) break;
+          if (this.disposed || this.expired || this.root.dataset.eswState === "disconnected") break;
           // Keep the same event ID: the server may already have committed it.
           this.fail(error);
           this.status("retrying");
           clearTimeout(this.retryTimer);
           this.retryTimer = setTimeout(() => this.resync(), 1000);
           break;
+        } finally {
+          clearTimeout(timeout);
+          this.request = null;
         }
         if (this.disposed || this.expired) break;
         if (response.ok) {

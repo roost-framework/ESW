@@ -787,3 +787,57 @@ export async function checkDialogs(page) {
   assert.deepEqual(closed, { stayedClosed: true, nonModalClosed: true, replaced: true, removed: true });
   console.log("PASS: modal focus, draft and validation across updates, Escape, replacement and removal");
 }
+
+// A POST can stay pending while EventSource has already come back online.
+export async function checkInterruptedEvent(page) {
+  await page.evaluate(async () => {
+    const { LiveClient } = await import("/_live/assets/esw-live.js");
+    const root = document.createElement("div");
+    root.dataset.eswLive = "";
+    root.dataset.eswStream = "/_live/interrupted/stream";
+    root.dataset.eswEvent = "/_live/interrupted/event";
+    document.body.append(root);
+    window.interrupted = new LiveClient(root);
+    window.sentEvents = [];
+    window.savedFetch = window.fetch;
+    window.fetch = (url, options) => {
+      if (url !== interrupted.eventURL) return savedFetch(url, options);
+      const event = JSON.parse(options.body);
+      sentEvents.push(event);
+      if (sentEvents.length === 1) return new Promise((_, reject) => {
+        options.signal.addEventListener("abort", () => reject(options.signal.reason));
+      });
+      return Promise.resolve(Response.json({
+        revision: 2, baseRevision: 1, eventID: event.id, render: { dynamics: {} },
+      }));
+    };
+  });
+  try {
+    await page.waitForFunction(() => interrupted.revision === 1);
+    await page.evaluate(() => {
+      interrupted.push("save");
+      const previous = interrupted.source;
+      interrupted.offline();
+      previous.onerror(); // A queued notification from the now closed connection.
+    });
+    await page.waitForFunction(() => !interrupted.sending, null, { timeout: 2000 });
+    assert.deepEqual(await page.evaluate(() => [interrupted.root.dataset.eswState, interrupted.queue.length]),
+      ["disconnected", 1]);
+    await page.evaluate(() => interrupted.online());
+    await page.waitForFunction(() => interrupted.revision === 2 && !interrupted.sending);
+    const events = await page.evaluate(() => sentEvents);
+    assert.equal(events.length, 2);
+    assert.deepEqual(events[1], events[0]);
+    assert.equal(await page.evaluate(() => interrupted.queue.length), 0);
+  } finally {
+    await page.evaluate(() => {
+      interrupted.dispose();
+      interrupted.root.remove();
+      window.fetch = savedFetch;
+      delete window.interrupted;
+      delete window.savedFetch;
+      delete window.sentEvents;
+    });
+  }
+  console.log("PASS: an interrupted POST retries its original ID and revision on reconnect");
+}
