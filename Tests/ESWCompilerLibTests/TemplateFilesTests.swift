@@ -55,4 +55,33 @@ struct TemplateFilesTests {
             ])
         }
     }
+
+    @Test func repeatedBasenamesGetDistinctFileIDsWithoutChangingTheInputPaths() throws {
+        let inputs = ["users/form.esw", "posts/form.esw", "posts+form.esw", "show.esw"].map {
+            TemplateSource(name: $0 == "posts+form.esw" ? "extra.esw" : $0, source: "<%= 42 %>", sourceFile: "Views/" + $0)
+        }
+        let locations = locatingTemplates(inputs, directory: "/links/")
+        #expect(locations.map(\.locationFile) == ["/links/users+form.esw", "/links/+posts+form.esw", nil, nil])
+        let files = try compileTemplateFiles(locations)
+        for template in locations {
+            let file = try #require(files.first { $0.sourceFile == template.sourceFile })
+            #expect(file.swift.contains("#sourceLocation(file: \"\(template.locationFile ?? template.sourceFile)\", line: 1)"))
+        }
+        let combined = try compileTemplates(inputs)
+        #expect(combined.contains("users+form.esw"))
+        #expect(!combined.contains("#sourceLocation(file: \"Views/users/form.esw\""))
+        #expect(try !compileTemplates(inputs, emitSourceLocations: false).contains("#sourceLocation"))
+    }
+
+    @Test func warningsUseTheSameDisambiguatedPathsAsExpressions() throws {
+        let inputs = ["users", "posts"].map {
+            TemplateSource(name: "\($0)/show.live.esw", source: "<%= name %>", sourceFile: "Views/\($0)/show.live.esw")
+        }
+        let files = try compileTemplateFiles(inputs)
+        for file in files.dropLast() {
+            #expect(file.swift.contains("#warning"))
+            #expect(!file.swift.contains("#sourceLocation(file: \"Views/"))
+            #expect(file.swift.contains("+show.live.esw\""))
+        }
+    }
 }

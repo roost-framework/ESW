@@ -53,6 +53,13 @@ Batches sort templates by logical name and reject generated-name collisions befo
 returning output. Paths may not contain `.` or `..` components. Use names relative
 to a chosen template root, preserving subdirectories to avoid flat-name collisions.
 
+Swift derives `#fileID` from the last path component. When two templates
+share that name, batch compilation uses distinct names such as
+`posts+form.esw` in `#sourceLocation` directives. The build plugin creates
+matching symbolic links in `ESWSourceLinks` beside its outputs, so opening a
+Swift diagnostic takes you to the template. ESW parse errors and
+`GeneratedFile.sourceFile` always refer to the input path.
+
 The function returns a string and performs no I/O. Write the result atomically
 after success if a failed build must retain its previous output.
 

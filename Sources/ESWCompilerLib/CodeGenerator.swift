@@ -4,6 +4,7 @@ public struct CodeGenerator {
     private let renderNodes: [RenderNode]
     private let parameters: [Parameter]
     private let sourceFile: String
+    var locationFile: String?
     private let filename: String
     private let emitSourceLocations: Bool
     private let imports: [String]
@@ -473,7 +474,7 @@ public struct CodeGenerator {
     @discardableResult
     private func emitSourceLocation(lines: inout [String], _ meta: Metadata) -> Bool {
         guard emitSourceLocations else { return false }
-        lines.append("#sourceLocation(file: \(String(reflecting: meta.file)), line: \(meta.line))")
+        lines.append("#sourceLocation(file: \(String(reflecting: locationFile ?? meta.file)), line: \(meta.line))")
         return true
     }
 }

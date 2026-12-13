@@ -37,11 +37,14 @@ struct ESWCompilerCLI {
                     views[path] = view
                 }
             }
-            let templates = try options.inputs.map { path in
+            var templates = try options.inputs.map { path in
                 let view = views[URL(fileURLWithPath: path).standardizedFileURL.path]
                 return TemplateSource(name: try options.templateName(for: path),
                                       source: try String(contentsOfFile: path, encoding: .utf8),
                                       sourceFile: path, view: view)
+            }
+            if options.batch, options.sourceLocations, let output = options.outputs.first {
+                templates = try linkSourceLocations(templates, beside: output)
             }
             let components = ComponentSignatures(merging: scans.sources.values.map(\.signatures))
             if options.outputs.count > 1 {
@@ -71,6 +74,24 @@ struct ESWCompilerCLI {
             FileHandle.standardError.write(Data("\(error)\n".utf8))
             exit(1)
         }
+    }
+
+    /// Keep a Swift diagnostic clickable when several templates have the same basename.
+    private static func linkSourceLocations(_ inputs: [TemplateSource], beside output: String) throws -> [TemplateSource] {
+        let folder = URL(fileURLWithPath: output).deletingLastPathComponent().appendingPathComponent("ESWSourceLinks")
+        let templates = locatingTemplates(inputs, directory: folder.path + "/")
+        let manager = FileManager.default
+        for template in templates {
+            guard let link = template.locationFile else { continue }
+            let source = URL(fileURLWithPath: template.sourceFile).standardizedFileURL.path
+            if let target = try? manager.destinationOfSymbolicLink(atPath: link) {
+                if target == source { continue }
+                try manager.removeItem(atPath: link)
+            }
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+            try manager.createSymbolicLink(atPath: link, withDestinationPath: source)
+        }
+        return templates
     }
 
     /// Leaves a file that already has these contents alone: a new modification time

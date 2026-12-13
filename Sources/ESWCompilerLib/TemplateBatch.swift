@@ -6,6 +6,7 @@ public struct TemplateSource: Sendable {
     public let source: String
     /// Original path used for diagnostic locations.
     public let sourceFile: String
+    package var locationFile: String?
     /// Companion view metadata, when generating an instance method.
     public let view: TemplateView?
 
@@ -15,6 +16,23 @@ public struct TemplateSource: Sendable {
         self.source = source
         self.sourceFile = sourceFile
         self.view = view
+    }
+}
+
+// Swift derives #fileID from the last path component alone. Only disambiguate
+// colliding names, keeping the real path for ESW parsing and file association.
+// The build tool supplies a directory with links back to the original files.
+package func locatingTemplates(_ templates: [TemplateSource], directory: String = "") -> [TemplateSource] {
+    let leaves = templates.map { ($0.locationFile ?? $0.sourceFile).split(separator: "/").last ?? "" }
+    let counts = Dictionary(leaves.map { (String($0), 1) }, uniquingKeysWith: +)
+    var used = Set(counts.keys)
+    return zip(templates, leaves).map { template, leaf in
+        guard counts[String(leaf)] != 1 else { return template }
+        var copy = template
+        var name = template.name.replacing("=", with: "==").replacing("+", with: "=+").replacing("/", with: "+")
+        while !used.insert(name).inserted { name = "+" + name }
+        copy.locationFile = directory + name
+        return copy
     }
 }
 
@@ -93,9 +111,11 @@ private func compileBatch(_ templates: [TemplateSource], emitSourceLocations: Bo
         names[symbol] = template.name
     }
     var styles: [String] = []
-    let renderers = try sorted.map { template in
+    let located = sorted.contains { $0.locationFile != nil } ? sorted : locatingTemplates(sorted)
+    let renderers = try located.map { template in
         let (swift, css, imports) = try compileWithStyles(source: template.source, filename: template.name, sourceFile: template.sourceFile,
-                                                          emitSourceLocations: emitSourceLocations, view: template.view,
+                                                          emitSourceLocations: emitSourceLocations, locationFile: template.locationFile,
+                                                          view: template.view,
                                                           components: components)
         if !css.isEmpty {
             let name = template.name.replacing("*/", with: "* /")

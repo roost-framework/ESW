@@ -36,20 +36,22 @@ public func compile(
 
 /// Generates a renderer and returns the CSS of its `<style :scoped>` blocks and its import statements.
 func compileWithStyles(source: String, filename: String, sourceFile: String, emitSourceLocations: Bool,
-                       syntax: TemplateSyntax? = nil, view: TemplateView? = nil,
+                       locationFile: String? = nil, syntax: TemplateSyntax? = nil, view: TemplateView? = nil,
                        components: ComponentSignatures = .init()) throws -> (swift: String, styles: [String], imports: [String]) {
-    let (generator, styles) = try generator(source: source, filename: filename, sourceFile: sourceFile,
+    let (renderer, styles) = try generator(source: source, filename: filename, sourceFile: sourceFile,
                                             emitSourceLocations: emitSourceLocations, syntax: syntax, view: view,
                                             scope: Naming.scopeID(for: filename), components: components)
+    var generator = renderer
+    generator.locationFile = locationFile
     var swift = generator.generate()
     if filename.hasSuffix(".live.esw") {
         // Only `.live.hesw` is live, so this one renders a String and the error shows up where a
         // live view returns it, far from the file's name.
         let base = String(filename.split(separator: "/").last ?? Substring(filename)).dropLast("esw".count)
-        swift += "\n" + warningDirective(file: sourceFile, line: 1, message: "'\(filename)' is a text template, so it renders a String:"
+        swift += "\n" + warningDirective(file: locationFile ?? sourceFile, line: 1, message: "'\(filename)' is a text template, so it renders a String:"
             + " only .live.hesw templates are live. Rename it to \(base)hesw.") + "\n"
     }
-    if view == nil, let warning = try undeclaredNamesWarning(source: source, filename: filename, sourceFile: sourceFile,
+    if view == nil, let warning = try undeclaredNamesWarning(source: source, filename: filename, sourceFile: sourceFile, locationFile: locationFile,
                                                              syntax: syntax ?? TemplateSyntax(path: filename)) {
         swift += "\n" + warning + "\n"
     }
@@ -58,7 +60,7 @@ func compileWithStyles(source: String, filename: String, sourceFile: String, emi
 
 /// A `#warning` for a template that no view names and that uses names it doesn't declare,
 /// placed at the first such name, so the build says why Swift can't find them.
-private func undeclaredNamesWarning(source: String, filename: String, sourceFile: String, syntax: TemplateSyntax) throws -> String? {
+private func undeclaredNamesWarning(source: String, filename: String, sourceFile: String, locationFile: String?, syntax: TemplateSyntax) throws -> String? {
     var tokenizer = Tokenizer(source: source, file: sourceFile, syntax: syntax, scope: Naming.scopeID(for: filename))
     let tokens = try tokenizer.tokenize()
     guard !tokens.contains(where: { if case .assigns = $0 { true } else { false } }),
@@ -68,7 +70,7 @@ private func undeclaredNamesWarning(source: String, filename: String, sourceFile
     let message = "'\(filename)' uses \(list), but no @ESWTemplate view names it and it has no <%! %> header, so it compiles"
         + " as a function without parameters. Name it from a view with @ESWTemplate, or declare its inputs in a header"
         + " such as <%! var \(names[0]): \(names[0].prefix(1).uppercased() + names[0].dropFirst()) %>."
-    return warningDirective(file: metadata.file, line: metadata.line, message: message)
+    return warningDirective(file: locationFile ?? metadata.file, line: metadata.line, message: message)
 }
 
 /// A `#warning` that the build reports at a line of a template.
