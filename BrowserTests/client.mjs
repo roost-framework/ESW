@@ -726,3 +726,54 @@ export async function checkPageNavigation(browser, url) {
   await page.close();
   console.log("PASS: esw-navigate and server navigation swap pages, back/forward across pages and patches, back during a load, scroll, library head changes, loading events; plain, restyled and failed pages load in full");
 }
+
+// A modal is opened by the browser. The server continues to own the form and its errors.
+export async function checkDialogs(page) {
+  await page.evaluate(async () => {
+    const { LiveClient } = await import("/_live/assets/esw-live.js");
+    const root = document.createElement("main");
+    Object.assign(root.dataset, { eswLive: "", eswStream: "/_live/dom-probe/stream", eswEvent: "/_live/dom-probe/event" });
+    document.body.append(root);
+    const client = new LiveClient(root);
+    client.source.close();
+    client.status("disconnected");
+    window.dialogProbe = { client, root, update(revision, error = "", id = "edit") {
+      const markup = '<button id="dialog-open">Edit</button><output>' + revision + '</output>' +
+        (id ? '<dialog id="' + id + '"><input id="dialog-name" autofocus><small role="alert">' + error + '</small></dialog>' : '');
+      client.apply({ revision, render: { statics: [markup], dynamics: {} } });
+    }};
+    window.dialogProbe.update(1);
+    root.querySelector("button").focus();
+    root.querySelector("dialog").showModal();
+  });
+  const input = page.locator("#dialog-name");
+  await input.fill("draft");
+  await page.evaluate(() => {
+    window.dialogProbe.update(2);
+    window.dialogProbe.update(3, "Too short");
+  });
+  assert(await page.locator("#edit[open]:modal").isVisible());
+  assert.equal(await input.inputValue(), "draft");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "dialog-name");
+  assert.equal(await page.locator("#edit small").textContent(), "Too short");
+  await page.keyboard.press("Escape");
+  await page.locator("#edit").waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => document.activeElement.id), "dialog-open");
+  const closed = await page.evaluate(() => {
+    const { client, root, update } = window.dialogProbe;
+    update(4);
+    const stayedClosed = !root.querySelector("dialog").open;
+    root.querySelector("dialog").showModal();
+    update(5, "", "replacement");
+    const replaced = !root.querySelector("dialog").open;
+    root.querySelector("dialog").showModal();
+    update(6, "", null);
+    const removed = !root.querySelector("dialog");
+    client.dispose();
+    root.remove();
+    delete window.dialogProbe;
+    return { stayedClosed, replaced, removed };
+  });
+  assert.deepEqual(closed, { stayedClosed: true, replaced: true, removed: true });
+  console.log("PASS: modal focus, draft and validation across updates, Escape, replacement and removal");
+}

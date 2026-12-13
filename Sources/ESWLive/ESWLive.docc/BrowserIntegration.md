@@ -89,6 +89,14 @@ focus, selection, and dirty control values. Acknowledgements release edits inclu
 in their event; newer edits stay protected. These bindings do not provide file
 uploads, nested form decoding, or Phoenix `_target` metadata.
 
+### Keep a dialog open during validation
+
+Give each `<dialog>` a stable, unique ID and open it with `showModal()`.
+Live updates preserve that modal and update its contents, including field
+errors. Leave off `esw-ignore` so those updates reach the form. Use `close()`
+or Escape to dismiss it. The server can also remove the dialog after a save.
+Use a different ID when switching records so a replacement starts closed.
+
 ### Keep errors off fields nobody has filled in
 
 Validating a whole form on every change would show "is required" under fields the

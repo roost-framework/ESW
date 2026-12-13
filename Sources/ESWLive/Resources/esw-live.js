@@ -210,6 +210,12 @@ export class LiveClient {
       callbacks: {
         beforeNodeMorphed: (oldNode, newNode) => {
           if (oldNode instanceof Element && oldNode.hasAttribute("esw-ignore")) return false;
+          // showModal() owns the top layer and focus. Preserve its open attribute
+          // on the same dialog while still updating the form and its errors.
+          if (oldNode instanceof HTMLDialogElement && newNode instanceof HTMLDialogElement
+              && oldNode.id === newNode.id && oldNode.open && oldNode.matches(":modal")) {
+            newNode.open = true;
+          }
           // A hook is updated when the server renders its element differently, not when it draws.
           const hook = this.hooks.get(oldNode);
           if (hook && newNode instanceof Element && newNode.outerHTML !== hook.html) { hook.html = newNode.outerHTML; hook.changed = true; }
