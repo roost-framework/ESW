@@ -145,6 +145,29 @@ struct LiveSessionTests {
         }
     }
 
+    @Test func serverEventsRemainRetryableByDefault() async throws {
+        let host = LiveHost(Counter())
+        let page = try await host.mount(owner: "reader")
+        _ = try await host.subscribe(page.id, owner: "reader")
+        let event = LiveEvent(name: "increment")
+        let reply = try await host.send(page.id, event: event)
+        let retry = try await host.send(page.id, event: event)
+        #expect(retry.revision == reply.revision)
+        await host.shutdown()
+    }
+
+    @Test func serverDeliveryReportsClosureWhenTheHostRemovesThePage() async throws {
+        let started = Signal(), release = Signal()
+        let host = LiveHost(SuspendedView(started: started, release: release))
+        let page = try await host.mount(owner: "reader")
+        _ = try await host.subscribe(page.id, owner: "reader")
+        let send = Task { try await host.send(page.id, event: .init(name: "refresh")) }
+        await started.wait()
+        try await host.remove(page.id, owner: "reader")
+        await release.fire()
+        await #expect(throws: LiveError.closed) { try await send.value }
+    }
+
     @Test func queueIsBoundedAndClosingPreventsSuspendedCommit() async throws {
         let started = Signal(), release = Signal()
         let session = try await LiveSession(view: SuspendedView(started: started, release: release), queueLimit: 1)

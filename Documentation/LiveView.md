@@ -81,7 +81,9 @@ Every instance belongs to a random owner token in the creating server session. A
 
 Use the `authorize` initializer closure to check access at HTTP mount and on each stream/event request; throw `LiveError.unauthorized` to deny access. Already-open streams do not rerun middleware for each update. Call `await live.invalidate(conn)` **before clearing the session** on logout or permission revocation. This closes existing streams and rejects mounts that were suspended when invalidation happened. Domain authorization still belongs in the event handler.
 
-`live.host.send(id, event: LiveEvent(name: "refresh"))` delivers a trusted server event through the same queue and renderer. It bypasses browser ownership checks and must only be called from trusted application code. `host.shutdown()` permanently closes a host; per-owner invalidation permits a later freshly authorized mount.
+`live.host.send(id, event: LiveEvent(name: "refresh"))` delivers a trusted server event through the same queue and renderer. It bypasses browser ownership checks and must only be called from trusted application code. By default, sending the same event again returns its cached result. For broadcasts with a fresh ID on every send, the view can declare `static var cachesServerEventReplies: Bool { false }`. The host then processes each send independently and reserves the retry cache for client events. Closing a page during delivery reports `LiveError.closed` to the sender.
+
+`host.shutdown()` permanently closes a host. Per-owner invalidation permits a later freshly authorized mount.
 
 ## Browser bindings
 
@@ -186,7 +188,7 @@ Calling a template evaluates its Swift expressions. A `CachedInteractive` view c
 
 An explicit queue serializes each entire async handler, state commit, and publication. Actor isolation alone would permit interleaving across suspension points. Successful events produce a revision, base revision, event ID, and patch. SSE and POST carry the same result and may arrive in either order; the browser applies the render once.
 
-The host caches the last 128 admitted event outcomes, including handler failures. Retrying an ID with the identical payload returns its original result; changing its payload is rejected. Browser events require a base revision. Every admitted handler outcome consumes a revision, including failures, so an evicted old request cannot execute again. A failed handler publishes an empty update without acknowledging dirty fields. Pre-admission errors (such as a stale revision or full queue) do not consume a revision.
+The host caches the last 128 retryable outcomes, including handler failures. Retrying an ID with the identical payload returns its original result. Changing its payload is rejected. Browser events require a base revision. Every admitted handler outcome consumes a revision, including failures, so an evicted old request cannot execute again. A failed handler publishes an empty update without acknowledging dirty fields. Pre-admission errors (such as a stale revision or full queue) do not consume a revision.
 
 The browser retains IDs after lost responses or truncated JSON bodies. It reconnects with a full snapshot and retries the same event. Cached acknowledgements reconcile normalized form values even if the snapshot arrived first. A gap, malformed update, or rejected event triggers a bounded reconnect delay. Explicit event failures are surfaced rather than silently reissued with new IDs. Accepted mutations continue after HTTP request cancellation; retries can retrieve their result.
 

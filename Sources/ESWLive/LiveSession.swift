@@ -70,7 +70,18 @@ public actor LiveSession<View: Interactive> {
     /// - Throws: Payload, lifecycle, capacity, or revision errors, or the handler's error.
     public func handle(_ event: LiveEvent) async throws -> LiveUpdate {
         try event.validate()
-        return try await enqueue(.event(event))
+        return try await enqueue(.event(event, cacheReply: true))
+    }
+
+    func handleServerEvent(_ event: LiveEvent) async throws -> LiveUpdate {
+        try event.validate()
+        do {
+            return try await enqueue(.event(event, cacheReply: View.cachesServerEventReplies))
+        } catch is CancellationError where closed {
+            // Closing the page cancels queued deliveries. Keep cancellations from
+            // an open page's handler visible to the sender.
+            throw LiveError.closed
+        }
     }
 
     /// Reconnection always starts with a full snapshot. Slow consumers are
@@ -103,7 +114,7 @@ public actor LiveSession<View: Interactive> {
         replies.removeAll()
     }
 
-    private enum Operation: Sendable { case connect, event(LiveEvent) }
+    private enum Operation: Sendable { case connect, event(LiveEvent, cacheReply: Bool) }
 
     private func enqueue(_ operation: Operation) async throws -> LiveUpdate {
         guard !closed else { throw LiveError.closed }
@@ -144,9 +155,9 @@ public actor LiveSession<View: Interactive> {
                 connected = true
             }
             return currentUpdate()
-        case .event(let event):
+        case .event(let event, let cacheReply):
             guard connected else { throw LiveError.notConnected }
-            if let (original, reply) = replies.first(where: { $0.0.id == event.id }) {
+            if cacheReply, let (original, reply) = replies.first(where: { $0.0.id == event.id }) {
                 guard original == event else { throw LiveError.reusedEventID }
                 return try reply.get()
             }
@@ -171,7 +182,7 @@ public actor LiveSession<View: Interactive> {
                 let update = LiveUpdate(revision: revision + 1, baseRevision: revision,
                                         render: rendered.diff(to: rendered), eventID: nil)
                 revision += 1
-                remember(event, result: .failure(error))
+                if cacheReply { remember(event, result: .failure(error)) }
                 publish(update)
                 throw error
             }
@@ -181,7 +192,7 @@ public actor LiveSession<View: Interactive> {
             state = next
             rendered = nextRender
             revision += 1
-            remember(event, result: .success(update))
+            if cacheReply { remember(event, result: .success(update)) }
             publish(update)
             return update
         }

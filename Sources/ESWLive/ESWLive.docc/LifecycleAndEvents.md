@@ -38,7 +38,7 @@ operations need the application's transaction and idempotency policy.
 
 ### Retrying and resynchronizing
 
-The last 128 admitted event outcomes are retained per instance, including failures.
+Each instance remembers up to 128 retryable event outcomes, including failures.
 An identical event ID and payload returns the original outcome. Reusing the ID
 with different content produces ``LiveError/reusedEventID``.
 
@@ -66,9 +66,17 @@ at browser-facing boundaries. Call `invalidate(owner:)` before clearing a login
 session or after permissions are revoked. It closes existing streams and prevents
 already-suspended mounts from registering for that owner.
 
-`send(_:event:)` intentionally bypasses owner checks for trusted server-originated
-events. It still uses the same session handler and needs a connected instance.
-Do not expose it directly as an unauthenticated route.
+`send(_:event:)` bypasses owner checks for trusted server events. Never expose
+it as an unauthenticated route. It uses the same session handler and needs a
+connected instance. If closing the page cancels delivery, the sender receives
+``LiveError/closed``.
+
+By default, the host remembers replies to server events too. An adapter that
+creates a fresh event for each broadcast and never retries it can set
+``Interactive/cachesServerEventReplies`` to `false`. Each send then executes once
+per call, even if the caller repeats an ID. These deliveries still validate
+payloads, check revisions and publish updates, but retain neither patches nor
+errors in the retry cache. Browser requests keep their full retry history.
 
 `remove(_:owner:)` removes one owned instance. `shutdown()` permanently closes the
 host. An invalidated owner may mount again after the application's authorization
@@ -84,7 +92,7 @@ has succeeded; a shut-down host cannot accept new mounts.
 | Idle timeout | 30 seconds without a subscriber, whether never connected or after the stream ended; configurable on `LiveHost`. A subscription within it keeps the instance. |
 | Pending session operations, including the running one | 32; configurable on `LiveSession`. |
 | Buffered stream updates | 16; configurable on `LiveSession`. |
-| Remembered event outcomes | 128. |
+| Remembered retryable event outcomes | 128. |
 | Event ID and name | 128 UTF-8 bytes each; nonempty. |
 | Distinct field names / values per field | 128 each. |
 | Unused field names | 128. |

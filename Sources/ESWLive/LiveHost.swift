@@ -111,7 +111,7 @@ public actor LiveHost<View: Interactive> {
     /// the instance must already be connected.
     public func send(_ id: String, event: LiveEvent) async throws -> LiveUpdate {
         guard let entry = entries[id] else { throw LiveError.notFound }
-        return try await entry.session.handle(event)
+        return try await entry.session.handleServerEvent(event)
     }
 
     /// Checks ownership, then removes one instance and closes its session.

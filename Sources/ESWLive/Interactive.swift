@@ -6,6 +6,10 @@ import Foundation
 public protocol Interactive: Sendable {
     /// The value owned by one live session. Prefer value types for state transitions.
     associatedtype State: Sendable
+    /// Whether ``LiveHost/send(_:event:)`` retains outcomes for identical retries.
+    /// Defaults to true. Only opt out if the server always sends fresh events once.
+    /// Browser and direct session requests always retain their retry protection.
+    static var cachesServerEventReplies: Bool { get }
     /// Loads state for the initial render and again for the first connection.
     /// Inspect ``LiveContext/isConnected`` to distinguish those two calls.
     func mount(_ context: LiveContext) async throws -> State
@@ -27,6 +31,8 @@ public protocol Interactive: Sendable {
 }
 
 extension Interactive {
+    public static var cachesServerEventReplies: Bool { true }
+
     public func handleParams(_ location: LiveLocation, state: State) async throws -> State { state }
 
     public func title(_ state: State) -> String? { nil }
