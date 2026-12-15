@@ -6,6 +6,16 @@ import Foundation
 public protocol Interactive: Sendable {
     /// The value owned by one live session. Prefer value types for state transitions.
     associatedtype State: Sendable
+    /// The application state that receives asynchronous assignments. Adapters
+    /// wrapping a page can point to its state without replacing their own metadata.
+    associatedtype AssignmentState: Sendable = State
+    /// The writable path to the application state. Defaults to the entire state.
+    static var assignmentState: WritableKeyPath<State, AssignmentState> & Sendable { get }
+    /// Restore adapter-specific rendering inputs when no request is active.
+    func withAsyncRenderContext(
+        _ state: State, render: () throws -> ESWLiveRender
+    ) throws -> ESWLiveRender
+
     /// Whether ``LiveHost/send(_:event:)`` retains outcomes for identical retries.
     /// Defaults to true. Only opt out if the server always sends fresh events once.
     /// Browser and direct session requests always retain their retry protection.
@@ -30,7 +40,17 @@ public protocol Interactive: Sendable {
     func title(_ state: State) -> String?
 }
 
+extension Interactive where State == AssignmentState {
+    public static var assignmentState: WritableKeyPath<State, State> & Sendable { \.self }
+}
+
 extension Interactive {
+    public func withAsyncRenderContext(
+        _ state: State, render: () throws -> ESWLiveRender
+    ) throws -> ESWLiveRender {
+        try render()
+    }
+
     public static var cachesServerEventReplies: Bool { true }
 
     public func handleParams(_ location: LiveLocation, state: State) async throws -> State { state }

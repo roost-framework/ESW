@@ -32,6 +32,7 @@ and the SSE stream, along with the application's session and CSRF checks.
 - ``CachedInteractive``
 - ``LiveRenderCache``
 - ``DuplicateLiveFragmentID``
+- ``AsyncResult``
 - ``LiveContext``
 - ``LiveEvent``
 - ``LiveLocation``

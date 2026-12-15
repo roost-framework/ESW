@@ -17,6 +17,16 @@ public actor LiveSession<View: Interactive> {
     private var jobs: [UUID: Task<LiveUpdate, any Error>] = [:]
     private var replies: [(LiveEvent, Result<LiveUpdate, any Error>)] = []
     private var subscribers: [UUID: AsyncStream<LiveUpdate>.Continuation] = [:]
+    private typealias Load = Assignment<View.AssignmentState>
+    private typealias Field = PartialKeyPath<View.AssignmentState> & Sendable
+    private struct Running: Sendable {
+        let id: UUID
+        let task: Task<Void, Never>
+        let isLoading: @Sendable (View.AssignmentState) -> Bool
+        var result: Load.Apply?
+    }
+    private var loads: [Field: Running] = [:]
+    private var performing = false
     private let queueLimit: Int
     private let streamLimit: Int
     // Idle expiry, enabled by ``LiveHost``: subscriptions in progress and the timer.
@@ -29,7 +39,8 @@ public actor LiveSession<View: Interactive> {
     /// - Parameters:
     ///   - view: The application's state, event, and rendering implementation.
     ///   - context: Server-supplied mount inputs.
-    ///   - queueLimit: Maximum accepted operations, including the running one; must be positive.
+    ///   - queueLimit: Maximum queued and running operations. Also bounds the number
+    ///     of independently loading fields. Must be positive.
     ///   - streamLimit: Maximum buffered updates for a subscriber; must be positive.
     /// - Throws: An error from the view's initial mount or duplicate fragment IDs in its render.
     public init(view: View, context: LiveContext = .init(), queueLimit: Int = 32, streamLimit: Int = 16) async throws {
@@ -38,12 +49,20 @@ public actor LiveSession<View: Interactive> {
         self.context = context
         self.queueLimit = queueLimit
         self.streamLimit = streamLimit
-        var initial = try await view.mount(context)
-        if let location = context.location { initial = try await view.handleParams(location, state: initial) }
+        // A session created inside another handler must not register work on its parent.
+        let initial = try await AssignmentScope.$current.withValue(nil) {
+            var value = try await view.mount(context)
+            if let location = context.location { value = try await view.handleParams(location, state: value) }
+            return value
+        }
         self.state = initial
         // The connected mount may load different data, even when its state compares equal.
         var disconnectedCache = LiveRenderCache()
         self.rendered = try disconnectedCache.render(view, initial)
+    }
+
+    deinit {
+        for load in loads.values { load.task.cancel() }
     }
 
     /// The complete HTML of the latest committed state.
@@ -109,6 +128,8 @@ public actor LiveSession<View: Interactive> {
         closed = true
         scheduleIdleExpiry()
         for job in jobs.values { job.cancel() }
+        for load in loads.values { load.task.cancel() }
+        loads.removeAll()
         for continuation in subscribers.values { continuation.finish() }
         subscribers.removeAll()
         replies.removeAll()
@@ -140,19 +161,28 @@ public actor LiveSession<View: Interactive> {
 
     private func perform(_ operation: Operation) async throws -> LiveUpdate {
         guard !closed else { throw LiveError.closed }
+        // An assignment may finish while a handler is suspended. Commit its
+        // result between operations, never to the handler's stale input state.
+        performing = true
+        defer {
+            performing = false
+            if !loads.isEmpty { flushResults() }
+        }
         switch operation {
         case .connect:
             if !connected {
                 var context = context
                 context.isConnected = true
-                var initial = try await view.mount(context)
-                if let location = context.location { initial = try await view.handleParams(location, state: initial) }
-                try Task.checkCancellation()
-                guard !closed else { throw LiveError.closed }
+                let (initial, batch) = try await prepare {
+                    var value = try await view.mount(context)
+                    if let location = context.location { value = try await view.handleParams(location, state: value) }
+                    return value
+                }
                 rendered = try renderCache.render(view, initial)
                 state = initial
                 revision += 1
                 connected = true
+                start(batch)
             }
             return currentUpdate()
         case .event(let event, let cacheReply):
@@ -167,12 +197,13 @@ public actor LiveSession<View: Interactive> {
             // committed since the browser read its revision does not refuse it.
             if let base = event.baseRevision, base != revision, event.name != LiveLocation.paramsEvent { throw LiveError.stale }
             let next: View.State
+            let batch: [Field: Load]
             let nextRender: ESWLiveRender
             let navigation = LiveNavigation.Request()
             do {
-                next = try await LiveNavigation.$requested.withValue(navigation) { try await apply(event) }
-                try Task.checkCancellation()
-                guard !closed else { throw LiveError.closed }
+                (next, batch) = try await prepare {
+                    try await LiveNavigation.$requested.withValue(navigation) { try await apply(event) }
+                }
                 nextRender = try renderCache.render(view, next)
             } catch {
                 try Task.checkCancellation()
@@ -192,10 +223,90 @@ public actor LiveSession<View: Interactive> {
             state = next
             rendered = nextRender
             revision += 1
+            start(batch)
             if cacheReply { remember(event, result: .success(update)) }
             publish(update)
             return update
         }
+    }
+
+    // Stage loads until both the handler and the render have succeeded. Each
+    // field has one slot, independent of the bounded queue of incoming events.
+    private func prepare(_ handler: () async throws -> View.State) async throws -> (View.State, [Field: Load]) {
+        let pending = PendingAssignments<View.AssignmentState>()
+        var next: View.State
+        do {
+            next = try await AssignmentScope.$current.withValue(pending) { try await handler() }
+        } catch {
+            // A child task can outlive a rejected handler. Release its pending
+            // closures and stop accepting new requests from it.
+            _ = pending.take()
+            throw error
+        }
+        let batch = pending.take()
+        try Task.checkCancellation()
+        guard !closed else { throw LiveError.closed }
+        guard !batch.isEmpty else { return (next, batch) }
+        var count = batch.count
+        for (field, load) in loads where batch[field] == nil && load.isLoading(next[keyPath: View.assignmentState]) {
+            count += 1
+        }
+        guard count <= queueLimit else { throw LiveError.busy }
+        for load in batch.values { load.prepare(&next[keyPath: View.assignmentState]) }
+        return (next, batch)
+    }
+
+    private func start(_ batch: [Field: Load]) {
+        guard !batch.isEmpty || !loads.isEmpty else { return }
+        for (field, load) in loads where batch[field] != nil || !load.isLoading(state[keyPath: View.assignmentState]) {
+            loads.removeValue(forKey: field)?.task.cancel()
+        }
+        for (field, load) in batch {
+            let id = UUID()
+            // Never inherit a request, transaction, or the handler's task locals.
+            // Session closure and replacement cancel the owned task explicitly.
+            let task = Task.detached { [weak self, run = load.run] in
+                guard !Task.isCancelled else { return }
+                let result = await run()
+                guard !Task.isCancelled else { return }
+                await self?.complete(field, id: id, result: result)
+            }
+            loads[field] = Running(id: id, task: task, isLoading: load.isLoading)
+        }
+    }
+
+    private func complete(_ field: Field, id: UUID, result: @escaping Load.Apply) {
+        guard !closed, loads[field]?.id == id else { return }
+        loads[field]?.result = result
+        if !performing { flushResults() }
+    }
+
+    private func flushResults() {
+        var next = state
+        var changed = false
+        for (field, load) in loads {
+            guard let result = load.result else { continue }
+            loads.removeValue(forKey: field)
+            result(&next[keyPath: View.assignmentState])
+            changed = true
+        }
+        guard changed else { return }
+        let output: ESWLiveRender
+        do {
+            output = try view.withAsyncRenderContext(next) { try renderCache.render(view, next) }
+        } catch {
+            // There is no request to fail. Retire the invalid instance so that
+            // a reconnect can remount it instead of leaving a permanent spinner.
+            close()
+            onIdleExpiry?()
+            return
+        }
+        let update = LiveUpdate(revision: revision + 1, baseRevision: revision,
+                                render: rendered.diff(to: output), eventID: nil, title: view.title(next))
+        state = next
+        rendered = output
+        revision += 1
+        publish(update)
     }
 
     /// Runs the view's handler for an event. A patch to another URL that the handler

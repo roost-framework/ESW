@@ -85,6 +85,17 @@ Use the `authorize` initializer closure to check access at HTTP mount and on eac
 
 `host.shutdown()` permanently closes a host. Per-owner invalidation permits a later freshly authorized mount.
 
+## Deferred reads
+
+In an `Interactive` view, initialize a field such as `var score: AsyncResult<Int> = .loading`.
+Call `assignAsync(\.score) { try await scores.read(id) }` inside a mount or handler.
+The connected session runs the read after committing the loading state, and
+publishes a patch on success or failure. Each field keeps only its newest load.
+The session cancels pending work on close and keeps it across a stream reconnect.
+
+Use this for independent reads. The result remains part of the state, so return
+a compact value. See [the complete example and lifetime rules](../Sources/ESWLive/ESWLive.docc/LifecycleAndEvents.md#load-a-field-independently).
+
 ## Browser bindings
 
 | Binding | Behavior |
@@ -203,6 +214,7 @@ SSE sends UTF-8 JSON events and 15-second comment heartbeats. Writers await sock
 | Instance lifetime | One hour from mount; configurable, not extended by activity |
 | Idle timeout without a subscriber | 30 seconds; configurable |
 | Pending session operations | 32; configurable on `LiveSession` |
+| Concurrently assigned fields | 32 per session, set by `queueLimit` |
 | Session update queue / HTTP forwarding queue | 16 entries each |
 | Browser event queue | 64 events |
 | Remembered event outcomes | 128 per instance |

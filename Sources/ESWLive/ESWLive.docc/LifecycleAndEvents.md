@@ -20,6 +20,61 @@ in mount. `LiveContext.parameters` and `.session` are chosen by the server adapt
 route/query data still needs application validation, and session data must come
 from a trusted source.
 
+### Load a field independently
+
+Use ``AsyncResult`` for a secondary read, such as a score that can arrive
+after the rest of the page. A view can call `assignAsync` from its mount,
+parameter handler, or event handler.
+
+```swift
+struct Scoreboard: Interactive {
+    struct State: Sendable { var score: AsyncResult<Int> = .loading }
+    let readScore: @Sendable () async throws -> Int
+
+    func mount(_ context: LiveContext) async throws -> State {
+        assignAsync(\.score, readScore)
+        return State()
+    }
+
+    func handleEvent(_ event: LiveEvent, state: State) async throws -> State {
+        guard event.name == "refresh" else { throw LiveError.invalidEvent }
+        assignAsync(\.score, readScore)
+        return state
+    }
+
+    func render(_ state: State) -> ESWLiveRender {
+        let label: String
+        switch state.score {
+        case .loading: label = "Loading…"
+        case .success(let score): label = String(score)
+        case .failure: label = "Score unavailable"
+        }
+        return #live("<p>{label}</p><button esw-click=\"refresh\">Refresh</button>")
+    }
+}
+```
+
+The first HTTP render uses the initial placeholder. Only a successful connected
+mount or handler starts work, after the loading state renders successfully.
+Requesting a field twice in one transition starts only the last load. A replay
+of a cached event never starts it again. Other events continue to run.
+
+When a load returns, the session updates that field on the latest state and
+publishes a revision without a browser event ID. A completion during an event
+waits until that event finishes. A failed load changes the field to `.failure`.
+An invalid deferred render, such as duplicate fragment IDs, closes the session.
+
+A new assignment to the same field or a handler returning a concrete value for
+it cancels the previous task. Cancellation is cooperative. Late results from
+replaced tasks are ignored. Reconnecting to an existing session reuses pending
+loads. Closing or expiring it cancels them.
+
+Pass only the identifiers and services the read needs. The task runs outside the
+request's task-local scope. Recheck access for private data and refresh or clear
+the field when its owner or query changes. Keep writes in an authorized event
+handler. The session retains completed values, so project large queries down to
+the data needed for rendering.
+
 ### Serialized event handling
 
 The session queues the entire async operation, including suspension, render,
@@ -91,6 +146,7 @@ has succeeded; a shut-down host cannot accept new mounts.
 | Instance lifetime | One hour from completed mount; configurable and not extended by activity. |
 | Idle timeout | 30 seconds without a subscriber, whether never connected or after the stream ended; configurable on `LiveHost`. A subscription within it keeps the instance. |
 | Pending session operations, including the running one | 32; configurable on `LiveSession`. |
+| Concurrently assigned fields | 32 by default, bounded separately by the same `queueLimit`. |
 | Buffered stream updates | 16; configurable on `LiveSession`. |
 | Remembered retryable event outcomes | 128. |
 | Event ID and name | 128 UTF-8 bytes each; nonempty. |
