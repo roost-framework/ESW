@@ -20,7 +20,10 @@ Pushing changes under `website/` to `main` deploys the site through
 `.github/workflows/pages.yml`.
 
 - The look follows the Roost site (`roost-framework/swift-roost`, `website/`).
-  Shared tokens and components are copied, not linked; keep them in step by hand.
-- Keep version numbers in the hero note, family strip, and install snippets
-  aligned with releases.
-- Code samples must compile against the latest release tag.
+  Shared tokens and components (`style.css`, `script.js`, `assets/theme.js`)
+  are copied by hand, not linked; keep them in step with that site.
+- Keep version numbers in the hero badge, install command and footer aligned
+  with releases.
+- Code samples must compile against the latest release tag. Reproduce them in
+  `Fixtures/PluginConsumer` (file templates, typed views, components) or a test
+  target (`#live` views), build, then delete the scratch files.
